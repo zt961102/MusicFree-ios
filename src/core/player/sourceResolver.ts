@@ -1,4 +1,4 @@
-import { exists } from '@dr.pogodin/react-native-fs';
+import { exists, stat } from '@dr.pogodin/react-native-fs';
 import CryptoJS from 'crypto-js';
 import { URL as WhatwgURL } from 'react-native-url-polyfill';
 
@@ -19,6 +19,7 @@ import {
     type ResolvedSource,
 } from './sourceCache';
 
+import type { PlayerDeps } from './types';
 import type { IConfig } from '@/core/config';
 import type { IMediaMeta } from '@/core/mediaMeta';
 import type { IPluginManager, Plugin } from '@/core/plugin';
@@ -119,21 +120,21 @@ function hasHeaderCI(headers: Record<string, string>, name: string): boolean {
     return Object.keys(headers).some(k => k.toLowerCase() === lower);
 }
 
-/**
- * 本地文件这次在不在（只查存在性，不保证能打开读）
- * 只服务本次播放决策，**不写任何持久化**：SD 卡未挂载、权限被撤、云盘占位文件都会探测失败，
- * 但文件其实还在——据此清掉用户的下载记录风险远大于收益。真正的收敛交给扫描与用户显式操作
- * 也不缓存结果：用户可能刚在文件管理器里把它删了
- */
-async function fileExists(path: string, budgetMs: number): Promise<boolean> {
+/** 只探测本次可用性，不缓存、不删记录。下载文件还要排除空文件和同名目录。 */
+async function localFileAvailable(
+    path: string,
+    budgetMs: number,
+    downloaded: boolean,
+): Promise<boolean> {
+    const timeout = Math.min(LOCAL_PROBE_TIMEOUT_MS, Math.max(budgetMs, 0));
     try {
-        // 限时：失效的网络挂载点 / 云盘占位路径可能卡住，不能让它吃掉整次解析预算
-        return await withTimeout(
-            exists(path),
-            Math.min(LOCAL_PROBE_TIMEOUT_MS, Math.max(budgetMs, 0)),
-        );
+        if (downloaded) {
+            const file = await withTimeout(stat(path), timeout);
+            return file.isFile() && file.size > 0;
+        }
+        return await withTimeout(exists(path), timeout);
     } catch {
-        return false; // 探测失败 / 超时（权限、存储卸载）同样按不可用处理，落回联网
+        return false; // 权限、存储卸载或超时，继续尝试下一个候选
     }
 }
 
@@ -178,10 +179,7 @@ function buildAudioSource(ms: MediaSource): AudioSource | null {
     };
 }
 
-export interface SourceResolverDeps {
-    pluginManager: IPluginManager;
-    mediaMeta: IMediaMeta;
-    config: IConfig;
+export interface SourceResolverDeps extends PlayerDeps {
     cache: SourceCache;
 }
 
@@ -218,6 +216,7 @@ export type SourceOutcome =
 export class SourceResolver {
     readonly #plugins: IPluginManager;
     readonly #mediaMeta: IMediaMeta;
+    readonly #getDownloadedFile: PlayerDeps['getDownloadedFile'];
     readonly #config: IConfig;
     readonly #cache: SourceCache;
     /** 当前网络归类；订阅首报到达前是 unknown，届时按需现查一次 */
@@ -226,6 +225,7 @@ export class SourceResolver {
     constructor(deps: SourceResolverDeps) {
         this.#plugins = deps.pluginManager;
         this.#mediaMeta = deps.mediaMeta;
+        this.#getDownloadedFile = deps.getDownloadedFile;
         this.#config = deps.config;
         this.#cache = deps.cache;
         // 单例常驻，退订函数不保留
@@ -244,21 +244,23 @@ export class SourceResolver {
         const cacheKey = sourceCacheKey(item, quality);
         // 总预算在任何 I/O 之前起算：本地探测也是 I/O，不能白送它一段不计时的时间
         const deadline = Date.now() + RESOLVE_BUDGET_MS;
-        // 显式路径优先，其次下载、扫描候选；同路径只探测一次，保留已知音质
-        const preferredLocalPath = opts?.preferredLocalPath;
+        // 显式路径 → 已完成文件 → 旧下载锚点和扫描副本。Map 保留首次插入顺序，同一路径只查一次。
+        const candidates = new Map<string, QualityKey | undefined>();
+        if (opts?.preferredLocalPath) {
+            candidates.set(opts.preferredLocalPath, undefined);
+        }
+        const file = this.#getDownloadedFile?.(item);
+        if (file) {
+            candidates.set(file.path, file.resolvedQuality);
+        }
         const anchored = this.#mediaMeta.getLocalFiles(item);
-        const localCandidates = [
-            ...(preferredLocalPath
-                ? [
-                      anchored.find(
-                          local => local.path === preferredLocalPath,
-                      ) ?? { path: preferredLocalPath, quality: undefined },
-                  ]
-                : []),
-            ...anchored.filter(local => local.path !== preferredLocalPath),
-        ];
-        for (const local of localCandidates) {
-            if (!(await fileExists(local.path, deadline - Date.now()))) {
+        for (const { path, quality: localQuality } of anchored) {
+            candidates.set(path, candidates.get(path) ?? localQuality);
+        }
+        for (const [path, localQuality] of candidates) {
+            const remaining = deadline - Date.now();
+            const isDownload = path === file?.path;
+            if (!(await localFileAvailable(path, remaining, isDownload))) {
                 continue;
             }
             // 本地文件恒 progressive；记进类型记忆表（覆盖旧的联网类型，如曾记 hls 后下载为本地）
@@ -266,10 +268,10 @@ export class SourceResolver {
             return {
                 ok: true,
                 source: {
-                    source: { url: localAnchorToUri(local.path) },
+                    source: { url: localAnchorToUri(path) },
                     streamType: StreamType.Progressive,
                     // 本地文件的实际音质；扫描来的文件无音质档概念，此时回显请求档
-                    quality: local.quality ?? quality,
+                    quality: localQuality ?? quality,
                 },
             };
         }

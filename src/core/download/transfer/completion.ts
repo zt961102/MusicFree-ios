@@ -97,8 +97,8 @@ export class CompletionCommitter {
         if (completedAt === 'unreadable') {
             return; // 一时读不到（存储未挂载 / 权限）：留着回执重试，别登记一条指不到文件的记录
         }
-        if (completedAt === 'missing') {
-            // 文件已不在，没什么可入账的；原生已放手，任务若还停在下载中就再没人推动它，
+        if (completedAt === 'invalid') {
+            // 文件缺失、为空或已变成目录，不能入账。原生已放手，任务若还停在下载中就再没人推动它，
             // 故落成可重试的失败态（写不进就不 ack，下次启动重放时再落）
             if (
                 !this.#registry.put({
@@ -153,20 +153,24 @@ export class CompletionCommitter {
 /**
  * 核验发布出来的文件并取完成时间
  * 时间取文件 mtime：回执可能是上次进程留下的，用「现在」会把几天前下好的歌排到下载页最前
- * 三态是为了把「文件已经不在了」和「这会儿读不到」分开——前者没什么可入账的，
+ * 三态是为了把「没有有效文件」和「这会儿读不到」分开——前者没什么可入账的，
  * 后者（存储未挂载 / 权限）只是暂时的，登记下去会留一条指不到文件的完成记录
  */
 async function fileCompletedAt(
     path: string,
-): Promise<number | 'missing' | 'unreadable'> {
+): Promise<number | 'invalid' | 'unreadable'> {
     try {
-        const mtime = (await stat(path)).mtime;
+        const file = await stat(path);
+        if (!file.isFile() || file.size <= 0) {
+            return 'invalid';
+        }
+        const mtime = file.mtime;
         const at = mtime instanceof Date ? mtime.getTime() : Number(mtime);
         // mtime 拿不到不代表文件有问题，此时用当前时间，排序略偏好过入账失败
         return Number.isSafeInteger(at) && at > 0 ? at : Date.now();
     } catch {
         return (await exists(path).catch(() => true))
             ? 'unreadable'
-            : 'missing';
+            : 'invalid';
     }
 }

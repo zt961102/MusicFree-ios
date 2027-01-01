@@ -120,6 +120,7 @@ export class Player implements IPlayer {
         this.#resolver = new SourceResolver({
             pluginManager: deps.pluginManager,
             mediaMeta: deps.mediaMeta,
+            getDownloadedFile: deps.getDownloadedFile,
             config: deps.config,
             cache: this.#cache,
         });

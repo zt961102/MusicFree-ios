@@ -1,4 +1,5 @@
 import type { IConfig } from '@/core/config';
+import type { DownloadedEntry } from '@/core/download';
 import type { IMediaMeta } from '@/core/mediaMeta';
 import type { IPluginManager } from '@/core/plugin';
 import type {
@@ -212,4 +213,6 @@ export interface PlayerDeps {
     config: IConfig;
     /** 读本地 / 已下载路径（无本地文件时为空） */
     mediaMeta: IMediaMeta;
+    /** 按需读「已完成」的文件，即使播放锚点缺失也可离线播放 */
+    getDownloadedFile?: (ref: MediaRef) => DownloadedEntry['file'] | undefined;
 }

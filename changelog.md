@@ -20,6 +20,7 @@
 - 修复平板、车机等大屏上歌词字号调到最大也看不清的问题（#750）
 - 修复部分歌曲一直只播 30 秒试听或重播时提前切歌的问题
 - 修复窄屏手机上英文界面部分文字显示不全或挤在一起的问题
+- 修复部分歌曲显示下载完成却无法离线播放的问题
 
 ### 开发者
 
@@ -41,6 +42,7 @@
 - Lyrics were too small even at max size on tablets, car displays, and other large screens (#750)
 - Some songs only played a 30-second preview or skipped to the next track early on replay
 - Some text in the English UI was cut off or crowded together on phones with narrow screens
+- Some songs marked as downloaded could not be played offline
 
 ### Developers
 

@@ -176,6 +176,8 @@ beforeEach(() => {
     mockReceipts.mockResolvedValue([]);
     mockStat.mockResolvedValue({
         mtime: new Date(1_700_000_000_000),
+        isFile: () => true,
+        size: receipt.sizeBytes,
     } as unknown as Awaited<ReturnType<typeof stat>>);
     mockExists.mockResolvedValue(true);
 });
@@ -353,15 +355,29 @@ describe('完成入账（回执重放）', () => {
         expect(mockAck).not.toHaveBeenCalled();
     });
 
-    it('文件已不在：任务落成可重试的失败态再确认回执，不登记指不到文件的记录', async () => {
+    it.each([
+        { name: '文件已移走', size: undefined, isFile: false },
+        { name: '空文件', size: 0, isFile: true },
+        { name: '同名目录', size: 4096, isFile: false },
+    ])('$name：保留重试入口，不记为已完成也不删文件', async candidate => {
         mockRecords.push(record);
         mockReceipts.mockResolvedValue([receipt]);
-        mockStat.mockRejectedValue(new Error('ENOENT'));
-        mockExists.mockResolvedValue(false);
+        if (candidate.size === undefined) {
+            mockStat.mockRejectedValue(new Error('ENOENT'));
+            mockExists.mockResolvedValue(false);
+        } else {
+            mockStat.mockResolvedValue({
+                isFile: () => candidate.isFile,
+                size: candidate.size,
+                mtime: new Date(1),
+            } as Awaited<ReturnType<typeof stat>>);
+        }
 
         await replay();
 
         expect(mockWriteDownloaded).not.toHaveBeenCalled();
+        expect(deps.localMusic.addFile).not.toHaveBeenCalled();
+        expect(mockUnlink).not.toHaveBeenCalled();
         expect(mockPut).toHaveBeenCalledWith(
             expect.objectContaining({
                 mediaKey: record.mediaKey,

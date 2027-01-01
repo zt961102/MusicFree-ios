@@ -406,15 +406,16 @@ static UTType *_Nullable MFResolveAudioTypeFromExtension(NSString *_Nullable raw
             [request finishLoadingWithError:MFFileError(readError, @"local file read failed")];
             return;
         }
-        NSString *identifier = type ? [self allowedIdentifierFor:type request:request.contentInformationRequest] : nil;
-        if (!identifier) {
+        if (!type) {
             [handle closeAndReturnError:nil];
             [request finishLoadingWithError:[NSError errorWithDomain:AVFoundationErrorDomain
                                                                 code:AVErrorFileFormatNotRecognized
                                                             userInfo:@{NSLocalizedDescriptionKey: @"unrecognized local audio format"}]];
             return;
         }
-        request.contentInformationRequest.contentType = identifier;
+        // 已识别的音频仍可供播放器读取。没有匹配的允许类型时，按 AVFoundation 约定留空。
+        request.contentInformationRequest.contentType = [self allowedIdentifierFor:type
+                                                                          request:request.contentInformationRequest];
         request.contentInformationRequest.contentLength = length;
         request.contentInformationRequest.byteRangeAccessSupported = YES;
     }

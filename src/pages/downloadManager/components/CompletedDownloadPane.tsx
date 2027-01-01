@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { ContentColumn } from '@/components/layout/ContentColumn';
 import { MediaList } from '@/components/ui/MediaList';
 import { useDownloadedList } from '@/core/download';
+import { player } from '@/core/player';
 import { useT } from '@/i18n';
 import { useCurrentMusicKey } from '@/widgets/hooks/useCurrentMusicKey';
 import { MusicRow } from '@/widgets/MusicRow';
@@ -18,7 +19,7 @@ interface CompletedDownloadPaneProps {
 }
 
 /**
- * 「已完成」面：数据来自本地音乐库的下载来源视图
+ * 「已完成」面：数据来自已下载库
  *
  * 完成即毕业出队列，故与活动队列不是同一个数据源；这里只列本机下载的，
  * 扫描导入的下载来源文件仍在本地音乐里，不进本页（删除不越界）
@@ -31,7 +32,7 @@ export function CompletedDownloadPane({
     const currentKey = useCurrentMusicKey();
     const t = useT();
     const completed = useDownloadedList();
-    // PlayAllBar 要的是曲目本身；条目的其余字段（文件路径等）与播放无关
+    // 播放全部只传曲目，播放器逐首查下载库，避免把设备路径写进队列。
     const musicList = useMemo(
         () => completed.map(entry => entry.item as MusicItem),
         [completed],
@@ -50,8 +51,15 @@ export function CompletedDownloadPane({
     // 内联箭头函数会让本组件每次重渲染（如切歌）都白扔一次全行 memo 比较
     const renderRow = useCallback(
         ({ item }: { item: DownloadedEntry }) => (
-            // 设计稿：完成行回归「点整行即播放」，与任务行的专属动作相反
-            <MusicRow item={item.item as MusicItem} onMore={openMoreMenu} />
+            <MusicRow
+                item={item.item as MusicItem}
+                onPress={music => {
+                    player
+                        .play(music, { preferredLocalPath: item.file.path })
+                        .catch(() => {});
+                }}
+                onMore={openMoreMenu}
+            />
         ),
         [openMoreMenu],
     );

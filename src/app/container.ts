@@ -63,8 +63,13 @@ export function assembleContainer(): void {
     // —— 主题：依赖 errorLog（偏好损坏时跳过文件清理并留痕）；同步读取持久偏好，文件对账由 bootstrap 后台启动 ——
     provideTheme(new Theme({ errorLog }));
 
-    // —— player：依赖 pluginManager、config 和 mediaMeta ——
-    const player = new Player({ pluginManager, config, mediaMeta });
+    // 下载库在下面装配，播放解析时才按歌曲读取，包含预取和恢复队列的曲目。
+    const player = new Player({
+        pluginManager,
+        config,
+        mediaMeta,
+        getDownloadedFile: ref => download.getDownloaded(ref)?.file,
+    });
     providePlayer(player);
 
     // —— history：仅依赖 config ——
