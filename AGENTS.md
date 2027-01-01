@@ -58,6 +58,7 @@
 - 包名 / applicationId / namespace = `fun.upup.musicfree`。Kotlin `package` 里 `fun` 是关键字，必须加反引号：`` package `fun`.upup.musicfree ``。
 - release 签名在 `android/keystore.properties`，含密码，**不读取不打印**。
 - 原生工程（settings.gradle / Podfile / MainApplication）手动维护 + expo-modules autolinking，不照抄旧版 Expo 托管配置。
+- 每次打包 IPA 前，默认将补丁版本号和构建号各加 1。同步更新 `package.json`、`package-lock.json` 的项目版本和 Xcode 的 `MARKETING_VERSION`、`CURRENT_PROJECT_VERSION`。打包成功后核对包内版本，告诉用户版本号、构建号和本机 IPA 的绝对路径。
 - JS 打包必须走 Expo CLI（Android `react { bundleCommand = "export:embed" }`、iOS `ios/bundle-with-expo.sh`）：expo 运行时依赖的 polyfill（如 `ReadableStream`）只在 Expo CLI 里注入，`react-native bundle` 打出的包会缺。不要改回，也不要在 metro.config 里手补。本地调试先 `npm start`，再另开终端 `npm run android` / `npm run ios`。新增 iOS `.h` / `.mm` 要加进 `project.pbxproj` 的 target。
 - 改了构建、打包或目录约定时，同步更新本文件。
 
