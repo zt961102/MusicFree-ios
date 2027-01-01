@@ -26,7 +26,7 @@ jobs:
   build-ios:
     name: Build Unsigned Release IPA (arm64)
     if: github.event_name == 'push' || (github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 90
 
     steps:
