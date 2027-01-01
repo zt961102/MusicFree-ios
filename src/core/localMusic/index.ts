@@ -199,6 +199,13 @@ const UNSCANNED_MTIME = 0;
 
 /** rn-fs unlink 错误 → 稳定失败码（原始 message 仅用于分支判断、不外泄） */
 function deleteFailCode(reason: unknown): LocalDeleteFailCode {
+    const code = (reason as { code?: string } | null)?.code;
+    if (
+        code === 'NSCocoaErrorDomain:260' ||
+        code === 'NSCocoaErrorDomain:4' ||
+        code === 'NSPOSIXErrorDomain:2'
+    )
+        return 'notFound';
     const message = reason instanceof Error ? reason.message : String(reason);
     if (/ENOENT|no such file|not exist/i.test(message)) {
         return 'notFound';

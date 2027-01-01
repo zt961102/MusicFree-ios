@@ -6,7 +6,7 @@ import { AppBar } from '@/components/layout/AppBar';
 import { PaperPane } from '@/components/layout/PaperPane';
 import { Screen } from '@/components/layout/Screen';
 import { ChipRow } from '@/components/ui/ChipRow';
-import { useDownloadedCount, useDownloadSummary } from '@/core/download';
+import { useDownloadedList, useDownloadSummary } from '@/core/download';
 import { useHasCurrentMusic } from '@/core/player';
 import { useBackAction } from '@/hooks/useBackAction';
 import { useT } from '@/i18n';
@@ -31,7 +31,8 @@ export default function DownloadManagerScreen() {
     const hasCurrent = useHasCurrentMusic();
 
     const summary = useDownloadSummary();
-    const completedCount = useDownloadedCount();
+    const completed = useDownloadedList();
+    const completedCount = completed.length;
     const [selected, setSelected] = useAtom(selectedPaneAtom);
 
     // 首次进入落到「最需要处理的非空状态」，**落定即写回**：
@@ -87,15 +88,18 @@ export default function DownloadManagerScreen() {
         [hasCurrent, insets.bottom],
     );
 
-    // 一条任务都没时三个全局动作全不适用，此时连 `⋮` 一并不给，不摆一个点开是空的菜单
+    // 即便活动队列已空，也要能从菜单清空已下载文件。
     const hasActiveTask =
         summary.inProgress + summary.queued + summary.failed > 0;
     const overflow = useMemo(
         () =>
-            hasActiveTask
-                ? { onPress: () => showDownloadOverflowMenu(summary) }
+            hasActiveTask || completed.length > 0
+                ? {
+                      onPress: () =>
+                          showDownloadOverflowMenu(summary, completed),
+                  }
                 : undefined,
-        [hasActiveTask, summary],
+        [hasActiveTask, summary, completed],
     );
 
     return (
@@ -114,6 +118,7 @@ export default function DownloadManagerScreen() {
                 />
                 {pane === 'completed' ? (
                     <CompletedDownloadPane
+                        completed={completed}
                         contentContainerStyle={listContentStyle}
                     />
                 ) : (

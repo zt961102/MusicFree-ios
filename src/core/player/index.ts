@@ -131,6 +131,7 @@ export class Player implements IPlayer {
             hooks: {
                 getRepeatMode: () => this.#repeatMode,
                 getPreferredQuality: () => this.#preferredQuality,
+                getDownloadedPath: item => deps.getDownloadedFile?.(item)?.path,
                 stopOnError: () =>
                     this.#config.get('basic.autoStopWhenError') ?? false,
                 onCurrentChange: this.#handleCurrentChange,

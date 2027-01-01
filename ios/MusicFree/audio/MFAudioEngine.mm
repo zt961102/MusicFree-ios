@@ -11,12 +11,22 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import <UIKit/UIKit.h>
 #include <limits.h>
+#include <sys/stat.h>
 #import <objc/runtime.h>
 
 #pragma mark - MFSlotItem
 
 @implementation MFSlotItem
 @end
+
+/// 在切到主队列前检查文件。原始路径可能含有中文、空格、# 和 %，不能按 URL 字符串解析。
+static NSURL *_Nullable MFLocalAudioURL(NSString *_Nullable path) {
+    if (![path isAbsolutePath]) return nil;
+    struct stat st;
+    if (stat(path.fileSystemRepresentation, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0) return nil;
+    if (![NSFileManager.defaultManager isReadableFileAtPath:path]) return nil;
+    return [NSURL fileURLWithPath:path isDirectory:NO];
+}
 
 /// 在途解析句柄：记 cacheKey 供 cancelStalePending 按槽失效判定
 @interface MFPendingResolve : NSObject
@@ -204,8 +214,12 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     return NO;  // dash → 不支持
 }
 
-/// 占位 URL：musicfree://resolve/<cacheKey>（自定义 scheme 强制走 resource loader）
-- (nullable AVPlayerItem *)buildPlayerItemForSlot:(MFSlotItem *)slot {
+- (nullable AVPlayerItem *)buildPlayerItemForSlot:(MFSlotItem *)slot localURL:(nullable NSURL *)localURL {
+    if (localURL) {
+        slot.streamType = @"progressive";
+        return [AVPlayerItem playerItemWithURL:localURL];
+    }
+    // 缺失或失效的下载路径沿用惰性解析，仍可找到扫描副本或在线音源。
     if (![self isSupportedStreamType:slot.streamType]) return nil;
     NSString *encoded = [slot.cacheKey stringByAddingPercentEncodingWithAllowedCharacters:
                          [NSCharacterSet URLPathAllowedCharacterSet]];
@@ -228,6 +242,8 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
             next:(nullable MFSlotItem *)next
       keepIntent:(BOOL)keepIntent
       completion:(void (^)(BOOL applied))completion {
+    NSURL *currentURL = MFLocalAudioURL(item.localFilePath);
+    NSURL *nextURL = MFLocalAudioURL(next.localFilePath);
     [self runOnMain:^{
         if (keepIntent && self.stopped) { completion(NO); return; }
         if (!keepIntent) self.interruptedWhilePlaying = NO;  // 显式换曲：旧曲的打断恢复资格作废
@@ -237,7 +253,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         self.errored = NO;
         // 首版不做「命中已预取 slot1 快路径」（D5）：一律整体重建两槽
 
-        AVPlayerItem *currItem = [self buildPlayerItemForSlot:item];
+        AVPlayerItem *currItem = [self buildPlayerItemForSlot:item localURL:currentURL];
         if (!currItem) {
             self.loading = NO;
             self.errored = YES;
@@ -256,7 +272,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         MFSlotItem *nextSlot = nil;
         AVPlayerItem *nextItem = nil;
         if (next) {
-            nextItem = [self buildPlayerItemForSlot:next];
+            nextItem = [self buildPlayerItemForSlot:next localURL:nextURL];
             if (nextItem) {
                 nextSlot = next;
             } else {
@@ -290,6 +306,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 }
 
 - (void)setNext:(nullable MFSlotItem *)next {
+    NSURL *nextURL = MFLocalAudioURL(next.localFilePath);
     [self runOnMain:^{
         MFSlotItem *curr = self.slots.firstObject;
         if (!curr) return;  // 无 curr 不预取
@@ -300,7 +317,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
             if (it != currentPlayerItem) { [self detachObserversForItem:it]; [self.player removeItem:it]; }
         }
 
-        AVPlayerItem *nextItem = next ? [self buildPlayerItemForSlot:next] : nil;
+        AVPlayerItem *nextItem = next ? [self buildPlayerItemForSlot:next localURL:nextURL] : nil;
         if (next && !nextItem) {
             self.slots = @[curr];
             [self cancelStalePending];

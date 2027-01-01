@@ -47,6 +47,8 @@ export interface AudioItem {
     cacheKey?: string;
     /** StreamType，缺省 progressive；决定原生选哪条 MediaSource */
     streamType?: string;
+    /** iOS 可直接打开的下载文件绝对路径，仅在当前播放槽中使用 */
+    localFilePath?: string;
     /** 通知/锁屏标题 */
     title?: string;
     /** 通知/锁屏歌手 */

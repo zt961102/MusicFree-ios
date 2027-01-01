@@ -74,6 +74,16 @@ beforeEach(() => {
 });
 
 describe('下载完成入账', () => {
+    it('辅助播放标记异常时，已保存的文件仍可按下载记录播放', () => {
+        mockSetDownloadData.mockImplementationOnce(() => {
+            throw new Error('write failed');
+        });
+        const library = makeLibrary();
+        const file = fileAt(1000);
+        expect(library.recordFile({ item, file })).toEqual({});
+        expect(library.get(item)?.file).toEqual(file);
+    });
+
     it('入账到同一路径时不报 supersededPath（否则会删掉刚发布的文件）', () => {
         shelf.set(KEY, entryOf(fileAt(1000, 10)));
 

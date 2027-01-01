@@ -38,10 +38,9 @@ jest.mock('@/infra/network', () => ({
     onNetworkClassChange: jest.fn(() => () => undefined),
 }));
 
-// 真实实现走 NativeTimer TurboModule，测试环境拿不到
-jest.mock('@/infra/timer', () => ({
-    withTimeout: <T>(promise: Promise<T>) => promise,
-    delay: (ms: number) => new Promise(r => setTimeout(r, ms)),
+// 仅替换原生计时桥，核验文件的超时仍使用真实 withTimeout。
+jest.mock('@/native/specs/NativeTimer', () => ({
+    onTimerFire: jest.fn(),
 }));
 
 jest.mock('@dr.pogodin/react-native-fs', () => ({
@@ -213,6 +212,36 @@ describe('完成入账（回执重放）', () => {
 
         expect(mockRemoved).toEqual([]);
         expect(mockAck).not.toHaveBeenCalled();
+        expect(mockPut).toHaveBeenCalledWith(
+            expect.objectContaining({ state: 'failed' }),
+        );
+    });
+
+    it('扫描库写入抛错也让已入账的下载离开队列', async () => {
+        mockRecords.push(record);
+        mockReceipts.mockResolvedValue([receipt]);
+        jest.mocked(deps.localMusic.addFile).mockImplementationOnce(() => {
+            throw new Error('scan unavailable');
+        });
+        await replay();
+        expect(mockRemoved).toEqual(['k-1']);
+        expect(mockAck).toHaveBeenCalledWith('task-1');
+    });
+
+    it('核验文件期间用户取消，不再把旧回执登记进已完成', async () => {
+        mockRecords.push(record);
+        mockReceipts.mockResolvedValue([receipt]);
+        mockStat.mockImplementationOnce(async () => {
+            mockRecords.length = 0;
+            return {
+                isFile: () => true,
+                size: 2048,
+                mtime: new Date(1),
+            } as Awaited<ReturnType<typeof stat>>;
+        });
+        await replay();
+        expect(mockWriteDownloaded).not.toHaveBeenCalled();
+        expect(mockAck).toHaveBeenCalledWith('task-1');
     });
 
     it('重下顶掉的旧文件会被删除', async () => {
@@ -410,6 +439,31 @@ describe('完成入账（回执重放）', () => {
 
         expect(mockWriteDownloaded).not.toHaveBeenCalled();
         expect(mockAck).not.toHaveBeenCalled();
+        expect(mockPut).toHaveBeenCalledWith(
+            expect.objectContaining({ state: 'failed' }),
+        );
+    });
+
+    it('核验文件一直不返回时标记失败并保留回执，重放仍能完成', async () => {
+        jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
+        try {
+            mockRecords.push(record);
+            mockReceipts.mockResolvedValue([receipt]);
+            mockStat.mockReturnValueOnce(new Promise(() => {}));
+            const started = replay();
+            await jest.advanceTimersByTimeAsync(5000);
+            await started;
+            expect(mockPut).toHaveBeenCalledWith(
+                expect.objectContaining({ state: 'failed' }),
+            );
+            expect(mockAck).not.toHaveBeenCalled();
+            expect(mockWriteDownloaded).not.toHaveBeenCalled();
+            await replay();
+            expect(mockAck).toHaveBeenCalledWith(receipt.taskId);
+            expect(mockWriteDownloaded).toHaveBeenCalledTimes(1);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('单条回执失败不阻断后面的回执', async () => {

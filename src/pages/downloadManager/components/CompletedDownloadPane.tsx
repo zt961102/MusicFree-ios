@@ -2,7 +2,6 @@ import { useCallback, useMemo } from 'react';
 
 import { ContentColumn } from '@/components/layout/ContentColumn';
 import { MediaList } from '@/components/ui/MediaList';
-import { useDownloadedList } from '@/core/download';
 import { player } from '@/core/player';
 import { useT } from '@/i18n';
 import { useCurrentMusicKey } from '@/widgets/hooks/useCurrentMusicKey';
@@ -15,6 +14,7 @@ import type { MusicItem } from '@/types';
 import type { StyleProp, ViewStyle } from 'react-native';
 
 interface CompletedDownloadPaneProps {
+    completed: readonly DownloadedEntry[];
     contentContainerStyle?: StyleProp<ViewStyle>;
 }
 
@@ -23,15 +23,13 @@ interface CompletedDownloadPaneProps {
  *
  * 完成即毕业出队列，故与活动队列不是同一个数据源；这里只列本机下载的，
  * 扫描导入的下载来源文件仍在本地音乐里，不进本页（删除不越界）
- *
- * 单独一个组件而非在页面里分支：列表本身只在被显示时才该订阅并排序整张下载库
  */
 export function CompletedDownloadPane({
+    completed,
     contentContainerStyle,
 }: CompletedDownloadPaneProps) {
     const currentKey = useCurrentMusicKey();
     const t = useT();
-    const completed = useDownloadedList();
     // 播放全部只传曲目，播放器逐首查下载库，避免把设备路径写进队列。
     const musicList = useMemo(
         () => completed.map(entry => entry.item as MusicItem),

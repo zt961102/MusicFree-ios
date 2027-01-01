@@ -1810,6 +1810,33 @@ describe('SlotController · iOS 语义（重建沿用原生意图，远程意图
         mockDevice.os = 'ios';
     });
 
+    it('已完成行选中的原始路径优先，下一首和播放全部按各自记录直读，队列不写路径', async () => {
+        const { controller, hooks } = makeController();
+        const path = '/var/mobile/Documents/download/中文 #50%.m4a';
+        hooks.getDownloadedPath = item => '/dl/' + item.id + '.mp3';
+        await controller.setup();
+        await controller.play(A, { preferredLocalPath: path });
+        expect(lastSetAudio().item.localFilePath).toBe(path);
+        expect(lastSetAudio().next?.localFilePath).toBe('/dl/b.mp3');
+        await controller.play(A);
+        expect(lastSetAudio().item.localFilePath).toBe('/dl/a.mp3');
+        expect(A).not.toHaveProperty('localFilePath');
+        hooks.getDownloadedPath = () => undefined;
+        await controller.play(B);
+        expect(lastSetAudio().item.localFilePath).toBeUndefined();
+    });
+
+    it('Android 继续走原有解析，不跨桥传输本地路径', async () => {
+        mockDevice.os = 'android';
+        const { controller, hooks } = makeController();
+        hooks.getDownloadedPath = jest.fn(() => '/dl/test.mp3');
+        await controller.setup();
+        await controller.play(A, { preferredLocalPath: '/dl/test.mp3' });
+        expect(lastSetAudio().item).not.toHaveProperty('localFilePath');
+        expect(lastSetAudio().next).not.toHaveProperty('localFilePath');
+        expect(hooks.getDownloadedPath).not.toHaveBeenCalled();
+    });
+
     it('出错重载不静音', async () => {
         const { controller } = makeController();
         await controller.setup();

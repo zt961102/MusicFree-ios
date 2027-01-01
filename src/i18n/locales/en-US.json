@@ -762,6 +762,18 @@
         "pauseAll": "Pause all",
         "resumeAll": "Resume all",
         "cancelAll": "Cancel all",
+        "clearCompleted": "Clear completed downloads",
+        "clearCompletedConfirm": {
+            "title": "Delete all downloaded songs?",
+            "message": {
+                "one": "This permanently deletes {count} song and its download record from this device. Active downloads will continue.",
+                "other": "This permanently deletes {count} songs and their download records from this device. Active downloads will continue."
+            }
+        },
+        "clearFailed": {
+            "one": "Couldn’t delete {count} file. Please try again.",
+            "other": "Couldn’t delete {count} files. Please try again."
+        },
         "cancelAllConfirm": {
             "title": "Cancel all downloads?",
             "message": "Active and queued download tasks will be canceled. Finished files are not affected."

@@ -1,9 +1,11 @@
+import { showToast } from '@/components/overlay';
 import { download } from '@/core/download';
+import { localMusic } from '@/core/localMusic';
 import { t } from '@/i18n';
 import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
 
-import type { DownloadSummary } from '@/core/download';
+import type { DownloadedEntry, DownloadSummary } from '@/core/download';
 
 /**
  * 下载页的全局与条目级破坏性操作
@@ -15,10 +17,12 @@ import type { DownloadSummary } from '@/core/download';
 /**
  * 溢出菜单：按当前队列状态给出可用的全局操作
  *
- * 三项都**按条件出现而非置灰**：一个永远点不动的「全部继续」只会让人反复去试它
- * 为什么可用；设计稿也是按存在性列显示条件的
+ * 取消任务和删除已完成文件是两个互不影响的操作。
  */
-export function showDownloadOverflowMenu(summary: DownloadSummary): void {
+export function showDownloadOverflowMenu(
+    summary: DownloadSummary,
+    completed: readonly DownloadedEntry[],
+): void {
     const items = [];
     if (summary.downloading > 0) {
         items.push({
@@ -44,8 +48,67 @@ export function showDownloadOverflowMenu(summary: DownloadSummary): void {
             onPress: confirmCancelAll,
         });
     }
+    if (completed.length > 0) {
+        items.push({
+            icon: 'trash-2' as const,
+            label: t('downloadManager.clearCompleted'),
+            danger: true,
+            separatorBefore: items.length > 0,
+            onPress: () => confirmClearCompleted(completed),
+        });
+    }
     if (items.length === 0) return;
     showActionSheetPanel({ items });
+}
+
+let clearing = false;
+
+async function confirmClearCompleted(entries: readonly DownloadedEntry[]) {
+    if (clearing) return;
+    clearing = true;
+    try {
+        const ok = await showConfirmDialog({
+            title: t('downloadManager.clearCompletedConfirm.title'),
+            message: t('downloadManager.clearCompletedConfirm.message', {
+                count: entries.length,
+            }),
+            confirmText: t('common.delete'),
+            danger: true,
+        });
+        if (!ok) return;
+        if ((await localMusic.requestFileWriteAccess()) !== 'granted') {
+            showToast(t('downloadManager.failure.permission'), {
+                type: 'error',
+            });
+            return;
+        }
+        // 只删确认时仍匹配的那份下载，不按歌曲身份反查其他副本，也不扫描目录。
+        const targets = entries.filter(({ item, file }) => {
+            const latest = download.getDownloaded(item)?.file;
+            return (
+                latest?.path === file.path &&
+                latest.completedAt === file.completedAt
+            );
+        });
+        if (!targets.length) return;
+        const report = await localMusic.deleteFilesAt(
+            targets.map(entry => entry.file.path),
+        );
+        if (report.failed > 0) {
+            showToast(
+                t('downloadManager.clearFailed', { count: report.failed }),
+                {
+                    type: 'error',
+                },
+            );
+        } else {
+            showToast(t('feedback.deleted'), { type: 'success' });
+        }
+    } catch {
+        showToast(t('feedback.operationFailed'), { type: 'error' });
+    } finally {
+        clearing = false;
+    }
 }
 
 /** 全部取消不可逆（原生会连断点一起删），故必须过确认 */

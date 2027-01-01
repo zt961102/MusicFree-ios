@@ -10,11 +10,11 @@
 //  关键模型：
 //   - 两槽 pull：AVQueuePlayer 持 [curr,next]，slots 为单一真相源；AUTO 到底靠
 //     AVPlayerItemDidPlayToEndTime，next/prev 走 JS（onRemote）。
-//   - 惰性解析：所有槽 = 自定义 scheme musicfree://resolve/<cacheKey> 的 AVURLAsset + resource loader；
+//   - 惰性解析：未命中下载文件时用自定义 scheme musicfree://resolve/<cacheKey> 的 AVURLAsset + resource loader；
 //     loader 首次数据请求才 emit onResolveSource、等 provideSource（25s 超时），URL 始终新鲜。
 //   - progressive：loader 自抓 range 字节（headers 自管）+ MFMediaCache cache-first 落盘。
 //   - hls：loader 解析后 302 重定向真清单，交 AVPlayer 原生 HLS（不缓存；请求头只随重定向的清单请求带出）。
-//   - 本地文件（file://）：loader 按请求偏移直接读文件，不经网络与字节缓存。
+//   - 已下载文件直接用本地 URL 构建 AVPlayerItem。惰性解析返回的其他 file:// 仍由 loader 读取。
 //   - remote/nowplaying/打断：MPRemoteCommandCenter + MPNowPlayingInfoCenter + AVAudioSession 通知。
 //
 //  与 Android 的差异（同契约、内部不同）：resolve 异步非阻塞（无 CountDownLatch）；HLS 靠重定向而非
@@ -42,6 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, copy) NSString *cacheKey;
 /// StreamType：progressive(缺省) / hls / dash
 @property(nonatomic, copy, nullable) NSString *streamType;
+@property(nonatomic, copy, nullable) NSString *localFilePath;
 @property(nonatomic, copy, nullable) NSString *title;
 @property(nonatomic, copy, nullable) NSString *artist;
 @property(nonatomic, copy, nullable) NSString *album;

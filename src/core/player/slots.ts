@@ -47,7 +47,7 @@ interface Slot {
     audioItem: AudioItem;
     item: MusicItem;
     quality: QualityKey;
-    /** 本次 load occurrence 的首选文件；运行时态，不下发原生、不持久化 */
+    /** 本次播放首选的文件，随槽生效，不持久化 */
     preferredLocalPath?: string;
 }
 
@@ -55,6 +55,7 @@ interface Slot {
 export interface SlotHooks {
     getRepeatMode(): RepeatMode;
     getPreferredQuality(): QualityKey;
+    getDownloadedPath?: (item: MusicItem) => string | undefined;
     /** 出错策略：true=停在本曲、false=跳下一首（读 config.basic.autoStopWhenError） */
     stopOnError(): boolean;
     /** 当前曲身份变化（含 null=停止 / 清空） */
@@ -1047,6 +1048,11 @@ export class SlotController {
                 slotId,
                 cacheKey,
                 streamType: this.#cache.getStreamType(cacheKey),
+                ...(os === 'ios' && {
+                    localFilePath:
+                        preferredLocalPath ??
+                        this.#hooks.getDownloadedPath?.(item),
+                }),
                 // 类型不对的展示字段会让原生拒掉整次下发，只给合法的（#746）
                 ...nativeDisplayFields(item),
                 // 本地歌的内嵌封面走本地插件那条 TagLib 链路，原生不必再解一份落缓存

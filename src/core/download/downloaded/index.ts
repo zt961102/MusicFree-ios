@@ -53,7 +53,11 @@ export class DownloadedLibrary {
         if (saved?.file.path !== input.file.path) {
             return null;
         }
-        this.#anchor(saved);
+        try {
+            this.#anchor(saved);
+        } catch {
+            // 播放器优先读已下载库，辅助标记写入失败不应让已保存的歌曲卡在队列。
+        }
         // 被顶掉的旧文件已无人引用，交还调用方删盘；同路径覆写则无物可删
         const replaced = existing?.file.path;
         return replaced !== undefined && replaced !== saved.file.path

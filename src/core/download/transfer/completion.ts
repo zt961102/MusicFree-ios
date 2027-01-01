@@ -6,6 +6,7 @@
  */
 import { exists, stat } from '@dr.pogodin/react-native-fs';
 
+import { withTimeout } from '@/infra/timer';
 import { downloadEngine } from '@/native/downloadEngine';
 
 import type { KeyedLock } from './keyedLock';
@@ -93,47 +94,66 @@ export class CompletionCommitter {
             downloadEngine.ackCompletion(receipt.taskId);
             return;
         }
-        const completedAt = await fileCompletedAt(receipt.path);
-        if (completedAt === 'unreadable') {
-            return; // 一时读不到（存储未挂载 / 权限）：留着回执重试，别登记一条指不到文件的记录
-        }
-        if (completedAt === 'invalid') {
-            // 文件缺失、为空或已变成目录，不能入账。原生已放手，任务若还停在下载中就再没人推动它，
-            // 故落成可重试的失败态（写不进就不 ack，下次启动重放时再落）
-            if (
-                !this.#registry.put({
-                    ...record,
-                    state: 'failed',
-                    failure: 'unknown',
-                })
-            ) {
-                return;
-            }
+        const completedAt = await withTimeout(
+            fileCompletedAt(receipt.path),
+            5000,
+            {
+                runInBackground: false,
+            },
+        ).catch(() => 'unreadable' as const);
+        // 取消命令不等这把锁。核验文件期间原任务可能已经消失或被换掉。
+        const current = this.#registry.get(ownerKey);
+        if (
+            current?.transfer?.contentKey !== receipt.contentKey ||
+            current.enqueuedAt !== record.enqueuedAt
+        ) {
             downloadEngine.ackCompletion(receipt.taskId);
             return;
         }
-        const saved = this.#recordDownloadedFile({
-            item: record.item,
-            file: {
-                path: receipt.path,
-                extension: receipt.extension,
-                sizeBytes: receipt.sizeBytes,
-                completedAt,
-                // 音质取交给原生时记下的实际命中档，不重算
-                resolvedQuality: record.transfer.resolvedQuality,
-            },
-        });
+        // 传输已结束，核验或入库失败不能再显示下载中。暂时读不到时保留回执供重放。
+        const fail = () =>
+            this.#registry.put({
+                ...current,
+                state: 'failed',
+                failure: 'unknown',
+            });
+        if (typeof completedAt !== 'number') {
+            if (fail() && completedAt === 'invalid') {
+                downloadEngine.ackCompletion(receipt.taskId);
+            }
+            return;
+        }
+        let saved: RecordDownloadedFileResult;
+        try {
+            saved = this.#recordDownloadedFile({
+                item: record.item,
+                file: {
+                    path: receipt.path,
+                    extension: receipt.extension,
+                    sizeBytes: receipt.sizeBytes,
+                    completedAt,
+                    resolvedQuality: record.transfer.resolvedQuality,
+                },
+            });
+        } catch {
+            saved = null;
+        }
         if (!saved) {
+            fail();
             return; // 没入库就不能 ack：回执留着，下次启动重试
         }
         // 同步进本地音乐库：下载好的歌应当立刻可见，而不是等到下次扫描
         // 失败不回滚下载入账——文件确实下好了，下次扫描会把它收进库
-        this.#localMusic.addFile({
-            item: record.item,
-            path: receipt.path,
-            sizeBytes: receipt.sizeBytes,
-            addedAt: completedAt,
-        });
+        try {
+            this.#localMusic.addFile({
+                item: record.item,
+                path: receipt.path,
+                sizeBytes: receipt.sizeBytes,
+                addedAt: completedAt,
+            });
+        } catch {
+            // 下载库已保存，扫描库可在下次扫描时恢复。
+        }
         if (saved.supersededPath) {
             // 重下顶掉的旧文件。走 localMusic 而不是裸 unlink：删文件还要把它从本地库摘掉、
             // 清掉指向它的锚点——只删盘会在库里留一条指不到文件的记录，而且它体积可能更大，
@@ -143,7 +163,11 @@ export class CompletionCommitter {
                 .deleteFilesAt([saved.supersededPath])
                 .catch(() => undefined); // 删不掉只是留个孤儿，不影响本次已完成的事实
         }
-        if (!this.#registry.remove(ownerKey)) {
+        if (
+            this.#registry.get(ownerKey)?.enqueuedAt === record.enqueuedAt &&
+            !this.#registry.remove(ownerKey)
+        ) {
+            fail();
             return; // 队列没删干净就不能 ack：否则重启后旧任务复活，遮蔽已入库的完成记录
         }
         downloadEngine.ackCompletion(receipt.taskId);

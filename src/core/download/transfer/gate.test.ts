@@ -179,7 +179,7 @@ async function toggleCellularAllowed(allowed: boolean) {
 
 /** 让调度泵的微任务跑完 */
 function flush() {
-    return new Promise(resolve => setTimeout(resolve, 0));
+    return jest.advanceTimersByTimeAsync(0);
 }
 
 async function started() {
@@ -189,6 +189,7 @@ async function started() {
 }
 
 beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
     mockQueue.clear();
     mockNetworkListeners.length = 0;
     mockConfigListeners.length = 0;
@@ -206,6 +207,10 @@ beforeEach(() => {
         attemptId: 1,
         existingBytes: 0,
     });
+});
+
+afterEach(() => {
+    jest.useRealTimers();
 });
 
 describe('Wi-Fi 闸门拦截', () => {

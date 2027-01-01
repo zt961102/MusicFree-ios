@@ -1,6 +1,6 @@
 import { getDefaultStore } from 'jotai';
 
-import { downloadEngine } from '@/native/downloadEngine';
+import { downloadEngine, DownloadState } from '@/native/downloadEngine';
 
 import { Download } from '..';
 
@@ -19,6 +19,7 @@ import type { MusicItem, QualityKey } from '@/types';
 jest.mock('@/native/downloadEngine', () => ({
     isDownloadEngineSupported: true,
     DownloadConflictStrategy: { Rename: 'rename' },
+    DownloadState: { Downloading: 'downloading', Paused: 'paused' },
     downloadEngine: {
         setup: jest.fn(async () => undefined),
         cleanupOrphans: jest.fn(async () => undefined),
@@ -57,14 +58,9 @@ jest.mock('@/infra/timer', () => ({
                 : new Promise<void>(() => undefined);
         }
         return new Promise<void>((resolve, reject) => {
-            const id = setTimeout(() => {
-                mockPendingDelays.delete(id);
-                resolve();
-            }, ms);
-            mockPendingDelays.add(id);
+            const id = setTimeout(resolve, ms);
             opts?.signal?.addEventListener('abort', () => {
                 clearTimeout(id);
-                mockPendingDelays.delete(id);
                 const error = new Error('Aborted');
                 error.name = 'AbortError';
                 reject(error);
@@ -73,17 +69,8 @@ jest.mock('@/infra/timer', () => ({
     },
 }));
 
-/**
- * 用例结束时仍挂着的间隔等待（如 60 秒间隔）：不清掉的话会在 Jest 环境销毁后醒来，
- * 单进程跑全量时让进程以非零码退出
- */
-const mockPendingDelays = new Set<ReturnType<typeof setTimeout>>();
-
 afterEach(() => {
-    for (const id of mockPendingDelays) {
-        clearTimeout(id);
-    }
-    mockPendingDelays.clear();
+    jest.useRealTimers();
 });
 
 /** 让 delay 直接失败，模拟原生计时器起不来 */
@@ -92,7 +79,11 @@ let mockTimerDown = false;
 let mockTimerDownCalls = 0;
 
 jest.mock('@dr.pogodin/react-native-fs', () => ({
-    stat: jest.fn(async () => ({ mtime: new Date(1) })),
+    stat: jest.fn(async () => ({
+        isFile: () => true,
+        size: 1024,
+        mtime: new Date(1),
+    })),
     exists: jest.fn(async () => true),
     unlink: jest.fn(async () => undefined),
 }));
@@ -121,6 +112,14 @@ jest.mock('./registry', () => ({
         }
         get(key: string) {
             return mockQueue.get(key);
+        }
+        findByContentKey(contentKey: string) {
+            const owner = this.list().find(
+                record => record.transfer?.contentKey === contentKey,
+            );
+            return owner
+                ? { kind: 'found', mediaKey: owner.mediaKey }
+                : { kind: 'absent' };
         }
         put(record: ActiveDownloadRecord) {
             mockQueue.set(record.mediaKey, record);
@@ -254,6 +253,7 @@ async function started(deps: DownloadDeps) {
 }
 
 beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask'] });
     mockQueue.clear();
     jest.clearAllMocks();
     mockTimerDown = false;
@@ -700,7 +700,7 @@ describe('任务间隔', () => {
         await flush();
         expect(mockStart).toHaveBeenCalledTimes(1);
 
-        await sleep(500); // 余量给足，别让机器一忙就抖
+        await jest.advanceTimersByTimeAsync(500);
         expect(mockStart).toHaveBeenCalledTimes(2);
     });
 
@@ -874,7 +874,7 @@ describe('发起中的可见性', () => {
 
         expect(intervalHoldKey()).toBe(mediaKeyOf('2'));
 
-        await sleep(500);
+        await jest.advanceTimersByTimeAsync(500);
         expect(intervalHoldKey()).toBeUndefined();
     });
 
@@ -926,6 +926,107 @@ describe('发起中的可见性', () => {
     });
 });
 
+describe('下载事件中断后的状态恢复', () => {
+    const taskId = contentKeyOf(itemOf('1'), 'standard');
+    const active = {
+        taskId,
+        attemptId: 1,
+        state: DownloadState.Downloading,
+        downloadedBytes: 512,
+        totalBytes: 1024,
+    };
+
+    it('漏收完成事件时只入账一次，下一首能接着下载', async () => {
+        const deps = makeDeps();
+        const addFile = jest.spyOn(deps.localMusic, 'addFile');
+        const download = await started(deps);
+        download.enqueue([itemOf('1'), itemOf('2')]);
+        await flush();
+        const receipt = {
+            taskId,
+            contentKey: taskId,
+            path: '/data/download/song.mp3',
+            extension: 'mp3',
+            sizeBytes: 1024,
+            taggedOk: true,
+        };
+        jest.mocked(downloadEngine.getUnackedCompletions).mockResolvedValueOnce(
+            [receipt],
+        );
+        await jest.advanceTimersByTimeAsync(4000);
+        expect(mockQueue.has(mediaKeyOf('1'))).toBe(false);
+        expect(mockQueue.get(mediaKeyOf('2'))?.state).toBe('downloading');
+        expect(downloadEngine.ackCompletion).toHaveBeenCalledWith(taskId);
+        jest.mocked(downloadEngine.onComplete).mock.calls[0]![0]({
+            ...receipt,
+            attemptId: 1,
+        });
+        await flush();
+        expect(addFile).toHaveBeenCalledTimes(1);
+    });
+
+    it('原生还在下载时补齐进度，已暂停时释放槽位并结束检查', async () => {
+        const download = await started(makeDeps());
+        download.enqueue([itemOf('1')]);
+        await flush();
+        jest.mocked(downloadEngine.getActiveTasks)
+            .mockResolvedValueOnce([active])
+            .mockResolvedValueOnce([
+                { ...active, state: DownloadState.Paused },
+            ]);
+        await jest.advanceTimersByTimeAsync(4000);
+        expect(readProgress(mediaKeyOf('1'))?.downloadedBytes).toBe(512);
+        await jest.advanceTimersByTimeAsync(4000);
+        expect(mockQueue.get(mediaKeyOf('1'))?.state).toBe('paused');
+        expect(readProgress(mediaKeyOf('1'))).toBeUndefined();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('快照出错不判失败，连续两次没有任务和回执才允许重试', async () => {
+        const download = await started(makeDeps());
+        download.enqueue([itemOf('1')]);
+        await flush();
+        jest.mocked(downloadEngine.getActiveTasks).mockRejectedValueOnce(
+            new Error('snapshot failed'),
+        );
+        await jest.advanceTimersByTimeAsync(8000);
+        expect(mockQueue.get(mediaKeyOf('1'))?.state).toBe('downloading');
+        await jest.advanceTimersByTimeAsync(4000);
+        expect(mockQueue.get(mediaKeyOf('1'))?.state).toBe('failed');
+        expect(jest.getTimerCount()).toBe(0);
+        download.retry(itemOf('1'));
+        await flush();
+        expect(mockStart.mock.calls[1]![0].attemptId).toBe(2);
+        // 上一轮的暂停快照不能终止这轮的检查，后续进度仍要能恢复。
+        jest.mocked(downloadEngine.getActiveTasks)
+            .mockResolvedValueOnce([{ ...active, state: DownloadState.Paused }])
+            .mockResolvedValueOnce([{ ...active, attemptId: 2 }]);
+        await jest.advanceTimersByTimeAsync(8000);
+        expect(mockQueue.get(mediaKeyOf('1'))?.state).toBe('downloading');
+        expect(readProgress(mediaKeyOf('1'))?.downloadedBytes).toBe(512);
+    });
+
+    it('查询期间收到新进度，迟到的暂停快照不覆盖它', async () => {
+        const download = await started(makeDeps());
+        download.enqueue([itemOf('1')]);
+        await flush();
+        jest.mocked(downloadEngine.getActiveTasks).mockImplementationOnce(
+            async () => {
+                jest.mocked(downloadEngine.onProgress).mock.calls[0]![0](
+                    active,
+                );
+                return [{ ...active, state: DownloadState.Paused }];
+            },
+        );
+        await jest.advanceTimersByTimeAsync(4000);
+        expect(mockQueue.get(mediaKeyOf('1'))?.state).toBe('downloading');
+        expect(readProgress(mediaKeyOf('1'))?.downloadedBytes).toBe(512);
+        emitPaused(taskId, 1);
+        await flush();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+});
+
 const mediaKeyOf = (id: string) => JSON.stringify(['demo', id]);
 
 /** 扮演原生发出 onPaused（worker 已退出、让出传输槽） */
@@ -939,10 +1040,5 @@ function emitPaused(taskId: string, attemptId: number): void {
 
 /** 让调度泵的微任务跑完 */
 function flush() {
-    return new Promise(resolve => setTimeout(resolve, 0));
-}
-
-/** 真等一小段时间：间隔门控用的是真实时钟 */
-function sleep(ms: number) {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return jest.advanceTimersByTimeAsync(0);
 }

@@ -37,6 +37,7 @@ static MFSlotItem *_Nullable MFSlotFromItem(JS::NativeAudioEngine::AudioItem *_N
     NSString *cacheKey = item->cacheKey();
     s.cacheKey = cacheKey.length ? cacheKey : [NSString stringWithFormat:@"%@_%@", s.platform, s.itemId];
     s.streamType = item->streamType();
+    s.localFilePath = item->localFilePath();
     s.title = item->title();
     s.artist = item->artist();
     s.album = item->album();

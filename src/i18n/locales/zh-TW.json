@@ -725,6 +725,16 @@
         "pauseAll": "全部暫停",
         "resumeAll": "全部繼續",
         "cancelAll": "全部取消",
+        "clearCompleted": "清空已下載",
+        "clearCompletedConfirm": {
+            "title": "刪除全部已下載歌曲？",
+            "message": {
+                "other": "將從本機永久刪除 {count} 首歌曲及其下載記錄。進行中的下載不受影響。"
+            }
+        },
+        "clearFailed": {
+            "other": "有 {count} 個檔案未能刪除，請重試"
+        },
         "cancelAllConfirm": {
             "title": "取消全部下載？",
             "message": "進行中和排隊中的下載任務都會被取消，已下完的檔案不受影響。"

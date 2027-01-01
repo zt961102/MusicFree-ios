@@ -27,12 +27,12 @@ import { resolveDownloadDir } from '../downloadPath';
 
 import { failureReasonOf } from './failure';
 import { contentKeyVia, finalNameOf, stagingKeyOf } from './identity';
+import { observeTransfers } from './observe';
 import { resolveDownloadSource } from './source';
 import {
     clearDownloadProgress,
     publishDownloadStarting,
     setDownloadIntervalHold,
-    setDownloadProgress,
     setWifiGateBlocked,
 } from './store';
 
@@ -86,6 +86,7 @@ export class Scheduler {
     readonly #lock: KeyedLock;
     /** 传输完成后的归档动作，由 Download 注入（调度不关心归档细节） */
     readonly #onCompleted: (event: DownloadCompleteEvent) => void;
+    #observer?: ReturnType<typeof observeTransfers>;
     /**
      * 原生仍持有的任务，按 taskId 索引
      * 只存内存：进程重启后由 `getActiveTasks()` 与 registry 对账重建
@@ -138,31 +139,59 @@ export class Scheduler {
 
     /** 订阅原生事件；只在启动时装一次 */
     subscribe(): void {
-        downloadEngine.onBegin(e => {
-            const key = this.#liveMediaKey(e.taskId, e.attemptId);
-            if (!key) return;
-            setDownloadProgress(key, {
-                downloadedBytes: 0,
-                totalBytes: e.totalBytes,
-            });
-        });
-        downloadEngine.onProgress(e => {
-            const key = this.#liveMediaKey(e.taskId, e.attemptId);
-            if (!key) return;
-            setDownloadProgress(key, {
-                downloadedBytes: e.downloadedBytes,
-                totalBytes: e.totalBytes,
-            });
-        });
-        downloadEngine.onComplete(e => {
-            const key = this.#liveMediaKey(e.taskId, e.attemptId);
-            if (!key) return;
-            this.#tasks.delete(e.taskId); // 真终态：原生已放手
-            clearDownloadProgress(key);
-            // 先补槽再归档：归档要 stat 文件、写 MMKV、删旧文件，慢存储上能拖很久，
-            // 这段时间不该让空出来的传输槽干等着
-            this.pump();
-            this.#onCompleted(e);
+        this.#observer = observeTransfers({
+            runningKey: (id, attemptId) =>
+                this.#tasks.get(id)?.running
+                    ? this.#liveMediaKey(id, attemptId)
+                    : undefined,
+            lost: (id, attemptId) =>
+                this.#abortTask(id, attemptId, key =>
+                    this.#markFailed(key, 'unknown'),
+                ),
+            complete: e => {
+                const key = this.#liveMediaKey(e.taskId, e.attemptId);
+                if (!key) return;
+                this.#observer?.stop(e.taskId);
+                this.#tasks.delete(e.taskId); // 真终态：原生已放手
+                clearDownloadProgress(key);
+                // 先补槽再归档：归档要 stat 文件、写 MMKV、删旧文件，慢存储上能拖很久，
+                // 这段时间不该让空出来的传输槽干等着
+                this.pump();
+                this.#onCompleted(e);
+            },
+            paused: e => {
+                // worker 已退出、任务静止，`.part` 保留可续（主动暂停与服务超时暂停均走此事件）
+                // **不是终态**：原生仍持有该任务，条目必须留着，否则随后真正的
+                // onCanceled 会因查不到归属而被丢弃，原生已取消而 JS 还显示已暂停
+                const key = this.#liveMediaKey(e.taskId, e.attemptId);
+                if (!key) return;
+                this.#observer?.stop(e.taskId);
+                const task = this.#tasks.get(e.taskId);
+                if (task) {
+                    task.running = false; // 让出传输槽，但保留原生所有权
+                }
+                // 用户按暂停时 worker 还在跑，就只能等这个事件来落库。
+                // 而 Wi-Fi 闸门可能已抢先把它退回了排队（闸门只避让**已经**记下意图的），
+                // 那时不认 `pending` 就会把用户的暂停吃掉——网络一回来它自己又续上了
+                const userPausing = task?.userPausing === true;
+                clearDownloadProgress(key);
+                this.#lock
+                    .run(key, () => {
+                        const record = this.#registry.get(key);
+                        // 只改「还在下载中」的（外加上面那种用户已按下暂停的排队态）：
+                        // 别的状态说明已经有人给它定了别的去处（如用户已取消），不能拿暂停盖掉
+                        if (
+                            record?.transfer?.contentKey === e.taskId &&
+                            (record.state === 'downloading' ||
+                                (userPausing && record.state === 'pending'))
+                        ) {
+                            this.#registry.put({ ...record, state: 'paused' });
+                        }
+                        return Promise.resolve();
+                    })
+                    .catch(() => undefined)
+                    .finally(() => this.pump()); // 让下一首顶上腾出来的槽
+            },
         });
         downloadEngine.onError(e => {
             this.#abortTask(e.taskId, e.attemptId, key =>
@@ -174,38 +203,6 @@ export class Scheduler {
                 clearDownloadProgress(key);
                 this.#registry.remove(key); // 取消不是记录态：取消即离队
             });
-        });
-        downloadEngine.onPaused(e => {
-            // worker 已退出、任务静止，`.part` 保留可续（主动暂停与服务超时暂停均走此事件）
-            // **不是终态**：原生仍持有该任务，条目必须留着，否则随后真正的
-            // onCanceled 会因查不到归属而被丢弃，原生已取消而 JS 还显示已暂停
-            const key = this.#liveMediaKey(e.taskId, e.attemptId);
-            if (!key) return;
-            const task = this.#tasks.get(e.taskId);
-            if (task) {
-                task.running = false; // 让出传输槽，但保留原生所有权
-            }
-            // 用户按暂停时 worker 还在跑，就只能等这个事件来落库。
-            // 而 Wi-Fi 闸门可能已抢先把它退回了排队（闸门只避让**已经**记下意图的），
-            // 那时不认 `pending` 就会把用户的暂停吃掉——网络一回来它自己又续上了
-            const userPausing = task?.userPausing === true;
-            clearDownloadProgress(key);
-            this.#lock
-                .run(key, () => {
-                    const record = this.#registry.get(key);
-                    // 只改「还在下载中」的（外加上面那种用户已按下暂停的排队态）：
-                    // 别的状态说明已经有人给它定了别的去处（如用户已取消），不能拿暂停盖掉
-                    if (
-                        record?.transfer?.contentKey === e.taskId &&
-                        (record.state === 'downloading' ||
-                            (userPausing && record.state === 'pending'))
-                    ) {
-                        this.#registry.put({ ...record, state: 'paused' });
-                    }
-                    return Promise.resolve();
-                })
-                .catch(() => undefined)
-                .finally(() => this.pump()); // 让下一首顶上腾出来的槽
         });
         downloadEngine.onNotificationAction(e => {
             // 通知按钮只是另一个入口，转调同一组命令，不另造一套状态机
@@ -241,6 +238,7 @@ export class Scheduler {
                 running,
                 userPausing: false, // 意图只活在内存，重启后无从得知，不假装知道
             });
+            if (running) this.#observer?.snapshot(task);
             // 代次不能倒退：JS 重载后本地序列从 0 起，撞上原生仍在用的旧代次会认错事件
             if (
                 Number.isSafeInteger(task.attemptId) &&
@@ -770,6 +768,7 @@ export class Scheduler {
                 conflictStrategy: DownloadConflictStrategy.Rename,
                 tags: this.#buildTags(fresh),
             });
+            this.#observer?.watch(contentKey, attemptId);
         } catch {
             // 只撤销自己这一代的登记，别误删期间已换代的新传输
             const mine = this.#tasks.get(contentKey)?.attemptId === attemptId;
@@ -825,6 +824,7 @@ export class Scheduler {
     ): void {
         const key = this.#liveMediaKey(taskId, attemptId);
         if (!key) return;
+        this.#observer?.stop(taskId);
         this.#tasks.delete(taskId);
         this.#lock
             .run(key, () => {

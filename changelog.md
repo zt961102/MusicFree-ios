@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 支持在下载管理中一键清空已下载歌曲及其记录
+
 ### 变更
 
 - 更新说明在条目左侧显示分类标签，条目间距也加大了。
@@ -21,6 +25,8 @@
 - 修复部分歌曲一直只播 30 秒试听或重播时提前切歌的问题
 - 修复窄屏手机上英文界面部分文字显示不全或挤在一起的问题
 - 修复部分歌曲显示下载完成却无法离线播放的问题
+- 修复部分歌曲下载结束后仍显示下载中的问题
+- 修复 iOS 上已删除的歌曲仍留在下载列表的问题
 
 ### 开发者
 
@@ -28,6 +34,10 @@
 - 新增「开发者」小节，仅入更新日志和 Release，不进弹窗；纯开发者版可发版。
 - 发布时对超过中文 40 字或英文 100 字符的条目发出非阻塞警告。
 - iOS 打包改用 GitHub Actions 的 macOS 26 Intel 构建机。
+
+### Added
+
+- Clear all downloaded songs and their records from Download Manager
 
 ### Changed
 
@@ -44,6 +54,8 @@
 - Some songs only played a 30-second preview or skipped to the next track early on replay
 - Some text in the English UI was cut off or crowded together on phones with narrow screens
 - Some songs marked as downloaded could not be played offline
+- Some songs still appeared to be downloading after the download had ended
+- Deleted songs could remain in the downloads list on iOS
 
 ### Developers
 

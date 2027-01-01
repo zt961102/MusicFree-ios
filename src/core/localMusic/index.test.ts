@@ -306,6 +306,29 @@ describe('下载完成后加入本地音乐的设置', () => {
 });
 
 describe('删除只删普通文件', () => {
+    it('iOS 已不存在的文件按错误码清理，保留无权访问的文件', async () => {
+        seed(['/dl/a.mp3', '/dl/b.mp3']);
+        mockStat
+            .mockRejectedValueOnce({
+                code: 'NSCocoaErrorDomain:260',
+                message: '文件不存在',
+            })
+            .mockRejectedValueOnce({
+                code: 'NSCocoaErrorDomain:257',
+                message: '无法读取',
+            });
+        const localMusic = new LocalMusic(deps);
+        const heard = jest.fn();
+        localMusic.subscribeFilesDeleted(heard);
+        const result = await localMusic.deleteFilesAt([
+            '/dl/a.mp3',
+            '/dl/b.mp3',
+        ]);
+        expect(result).toMatchObject({ deleted: 1, failed: 1 });
+        expect(mockUnlink).not.toHaveBeenCalled();
+        expect(heard).toHaveBeenCalledWith(['/dl/a.mp3']);
+    });
+
     it('持久化路径已变成目录时拒删，不交给会递归删目录的 unlink', async () => {
         seed(['/dl/a.mp3']);
         mockStat.mockResolvedValue({ isFile: () => false });
