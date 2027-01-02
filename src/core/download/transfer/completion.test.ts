@@ -97,6 +97,7 @@ jest.mock('./registry', () => ({
 jest.mock('../downloaded/store', () => ({
     openDownloadedStore: () => ({}),
     listDownloaded: () => [],
+    getDownloadedEntries: () => new Map(),
     readDownloaded: (_store: unknown, key: string) => mockReadDownloaded(key),
     writeDownloaded: (_store: unknown, entry: unknown) =>
         mockWriteDownloaded(entry),

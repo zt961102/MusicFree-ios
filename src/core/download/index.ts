@@ -35,6 +35,8 @@ import {
 import { isLocalPlatform, isQualityBelow, mediaKey } from '@/utils/media';
 
 import { DownloadedLibrary } from './downloaded';
+import { DownloadCleanup, type CleanupDeps } from './downloaded/cleanup';
+import { createReuseCheck } from './downloaded/reuse';
 import {
     isDefaultDownloadDir,
     normalizeDownloadDir,
@@ -62,6 +64,7 @@ export class Download implements IDownload {
     readonly #config: IConfig;
     readonly #localMusic: DownloadDeps['localMusic'];
     readonly #downloaded: DownloadedLibrary;
+    readonly #mediaMeta: DownloadDeps['mediaMeta'];
     readonly #registry = new DownloadRegistry();
     /**
      * 一首歌的传输操作串行执行：完成入账与用户的暂停 / 继续 / 重试 / 取消会同时到达，
@@ -89,6 +92,7 @@ export class Download implements IDownload {
     constructor(deps: DownloadDeps) {
         this.#config = deps.config;
         this.#localMusic = deps.localMusic;
+        this.#mediaMeta = deps.mediaMeta;
         this.#downloaded = new DownloadedLibrary({
             mediaMeta: deps.mediaMeta,
         });
@@ -110,11 +114,25 @@ export class Download implements IDownload {
                 deps.pluginManager,
                 deps.config,
                 ref => this.#downloaded.get(ref)?.file.resolvedQuality,
+                createReuseCheck(deps, this.#registry, this.#downloaded),
             ),
             lock: this.#lock,
             onCompleted: event => {
                 this.#completion.commit(event).catch(() => undefined);
             },
+        });
+    }
+
+    createCleanup(
+        deps: Pick<CleanupDeps, 'playlist' | 'getQueue' | 'getCurrentMusic'>,
+    ) {
+        return new DownloadCleanup({
+            ...deps,
+            getDir: () => this.getDownloadDir(),
+            downloaded: this.#downloaded,
+            registry: this.#registry,
+            mediaMeta: this.#mediaMeta,
+            localMusic: this.#localMusic,
         });
     }
 
@@ -546,3 +564,10 @@ export {
     useDownloadSummary,
     useDownloadTasks,
 } from './transfer/hooks';
+
+export let downloadCleanup: DownloadCleanup;
+export function provideDownloadCleanup(instance: DownloadCleanup) {
+    downloadCleanup = instance;
+}
+export type { CleanupPreview } from './downloaded/cleanup';
+export type { CleanupItem } from './downloaded/cleanupPlan';

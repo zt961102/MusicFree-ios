@@ -80,17 +80,10 @@ export default function DownloadManagerScreen() {
         [hasCurrent, insets.bottom],
     );
 
-    // 即便活动队列已空，也要能从菜单清空已下载文件。
-    const hasActiveTask = summary.inProgress + summary.failed > 0;
+    // 没有下载记录也能扫描目录里的文件。
     const overflow = useMemo(
-        () =>
-            hasActiveTask || completed.length > 0
-                ? {
-                      onPress: () =>
-                          showDownloadOverflowMenu(summary, completed),
-                  }
-                : undefined,
-        [hasActiveTask, summary, completed],
+        () => ({ onPress: () => showDownloadOverflowMenu(summary, completed) }),
+        [summary, completed],
     );
 
     return (

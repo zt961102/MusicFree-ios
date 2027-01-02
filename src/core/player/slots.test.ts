@@ -2062,6 +2062,32 @@ describe('SlotController · 当前曲不在队列时切歌', () => {
         expect(lastSetAudio().item.id).toBe(A.id);
     });
 
+    it('iOS 车载按键每按一次只前进一首，单曲循环仍可跳转并继续播放', async () => {
+        mockDevice.os = 'ios';
+        const { controller } = makeController(
+            RepeatMode.Single,
+            {},
+            makeQueue([A, B, C]),
+        );
+        await controller.setup();
+        await controller.play(A);
+        engine.setAudio.mockClear();
+        capturedRemote()({ command: 'next' });
+        await flush();
+        expect(lastSetAudio()).toMatchObject({
+            item: { id: B.id },
+            autoPlay: true,
+        });
+        expect(engine.setAudio).toHaveBeenCalledTimes(1);
+        capturedRemote()({ command: 'next' });
+        await flush();
+        expect(lastSetAudio()).toMatchObject({
+            item: { id: C.id },
+            autoPlay: true,
+        });
+        expect(engine.setAudio).toHaveBeenCalledTimes(2);
+    });
+
     it('远程下一首同样生效', async () => {
         const { controller } = makeController();
         await controller.setup();

@@ -75,8 +75,10 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 
 #pragma mark - MFAudioEngine
 
-@interface MFAudioEngine ()
+@interface MFAudioEngine () <MPNowPlayingSessionDelegate>
 @property(nonatomic, strong) AVQueuePlayer *player;
+@property(nonatomic, strong) MPNowPlayingSession *nowPlaying;
+@property(nonatomic, assign) BOOL allowsMixing;
 @property(nonatomic, strong) dispatch_queue_t loaderQueue;
 @property(nonatomic, copy) NSArray<MFSlotItem *> *slots;  // index0=curr, index1=next（单一真相源）
 
@@ -161,23 +163,18 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         // MFMediaCache 进程内单建：maxBytes>0 才建（仅 progressive 落盘）
         if (!self.cache && maxCacheBytes > 0) self.cache = [[MFMediaCache alloc] initWithMaxBytes:maxCacheBytes];
 
-        // AVAudioSession：playback 类别，支持后台播放（Info.plist 需 UIBackgroundModes=audio）
-        AVAudioSession *session = [AVAudioSession sharedInstance];
-        NSError *catErr = nil, *actErr = nil;
-        AVAudioSessionCategoryOptions options = mixWithOthers ? AVAudioSessionCategoryOptionMixWithOthers : 0;
-        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:options error:&catErr];
-        [session setActive:YES error:&actErr];
-        if (catErr || actErr) {
-            NSError *e = catErr ?: actErr;
-            [self.listener onErrorItem:nil slot:kSlotCurrent code:kErrUnknown
-                               message:[NSString stringWithFormat:@"audio session: %@", e.localizedDescription]];
-        }
+        // 容器内的共享音频会话可能在启动后被改写，到实际播放时再配置并激活。
+        self.allowsMixing = mixWithOthers;
         if (!self.player) {
             self.player = [[AVQueuePlayer alloc] init];
             // resource loader 驱动的 item 关掉自动等待以改善起播
             self.player.automaticallyWaitsToMinimizeStalling = NO;
             [self.player addObserver:self forKeyPath:@"timeControlStatus" options:0 context:kMFPlayerTimeControlCtx];
             [self.player addObserver:self forKeyPath:@"currentItem" options:0 context:kMFPlayerCurrentItemCtx];
+            // 让队列、媒体信息和车载按键归同一个会话，避免与容器的默认命令中心混用。
+            self.nowPlaying = [[MPNowPlayingSession alloc] initWithPlayers:@[self.player]];
+            self.nowPlaying.automaticallyPublishesNowPlayingInfo = NO;
+            self.nowPlaying.delegate = self;
             [self setupRemoteCommands];
             [self setupSessionNotifications];
         }
@@ -299,8 +296,12 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         self.rebuilding = NO;
 
         // 显式按意图起停：AVQueuePlayer 换项时沿用旧 rate，不 pause 的话暂停载入也会出声
-        if (play) [self.player playImmediatelyAtRate:(float)self.desiredRate];
-        else [self.player pause];
+        if (play) {
+            [self activatePlaybackSession];
+            [self.player playImmediatelyAtRate:(float)self.desiredRate];
+        } else {
+            [self.player pause];
+        }
         [self emitState];
         [self updateNowPlayingMeta];
         completion(YES);
@@ -344,6 +345,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         self.interruptedWhilePlaying = NO;
         self.stopped = NO;
         self.errored = NO;
+        [self activatePlaybackSession];
         [self.player playImmediatelyAtRate:(float)self.desiredRate];
         [self emitState];
     }];
@@ -402,15 +404,48 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 
 - (void)setMixWithOthers:(BOOL)enabled {
     [self runOnMain:^{
-        AVAudioSession *session = [AVAudioSession sharedInstance];
-        AVAudioSessionCategoryOptions options = enabled ? AVAudioSessionCategoryOptionMixWithOthers : 0;
-        NSError *error = nil;
-        [session setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:options error:&error];
-        if (error) {
-            [self.listener onErrorItem:nil slot:kSlotCurrent code:kErrUnknown
-                               message:[NSString stringWithFormat:@"audio session: %@", error.localizedDescription]];
-        }
+        self.allowsMixing = enabled;
+        if (self.playWhenReady && !self.stopped) [self activatePlaybackSession];
     }];
+}
+
+// CarPlay 路由优先接管音乐控制；离开车辆后仍遵守用户的混音偏好。
+- (void)activatePlaybackSession {
+    AVAudioSession *audio = AVAudioSession.sharedInstance;
+    BOOL carAudio = NO;
+    for (AVAudioSessionPortDescription *port in audio.currentRoute.outputs) {
+        if ([port.portType isEqualToString:AVAudioSessionPortCarAudio]) carAudio = YES;
+    }
+    AVAudioSessionCategoryOptions options = self.allowsMixing && !carAudio
+        ? AVAudioSessionCategoryOptionMixWithOthers : 0;
+    NSError *error = nil;
+    BOOL needsCategory = ![audio.category isEqualToString:AVAudioSessionCategoryPlayback] ||
+        ![audio.mode isEqualToString:AVAudioSessionModeDefault] || audio.categoryOptions != options;
+    if ((needsCategory && ![audio setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault
+                                       options:options error:&error]) || ![audio setActive:YES error:&error]) {
+        [self.listener onErrorItem:nil slot:kSlotCurrent code:kErrUnknown
+                           message:[NSString stringWithFormat:@"audio session: %@", error.localizedDescription]];
+        return;
+    }
+    [self activateNowPlaying];
+}
+
+- (void)activateNowPlaying {
+    if (self.playWhenReady && !self.stopped && !self.interruptedWhilePlaying &&
+        !self.nowPlaying.isActive && self.nowPlaying.canBecomeActive) {
+        [self.nowPlaying becomeActiveIfPossibleWithCompletion:nil];
+    }
+}
+
+- (void)nowPlayingSessionDidChangeActive:(MPNowPlayingSession *)session {
+    // 容器切换活动会话时，canBecomeActive 可能没有变化。只在仍然出声时重新申请。
+    [self runOnMain:^{
+        if (self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying) [self activateNowPlaying];
+    }];
+}
+
+- (void)nowPlayingSessionDidChangeCanBecomeActive:(MPNowPlayingSession *)session {
+    [self runOnMain:^{ [self activateNowPlaying]; }];
 }
 
 - (void)progress:(void (^)(double, double, double))completion {
@@ -470,7 +505,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         self.slots = @[];
         [self teardownAllItems];
         [self cancelStalePending];
-        [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = nil;
+        self.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo = nil;
         [self emitState];
     }];
 }
@@ -846,7 +881,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 #pragma mark - Remote / NowPlaying / 打断
 
 - (void)setupRemoteCommands {
-    MPRemoteCommandCenter *cc = [MPRemoteCommandCenter sharedCommandCenter];
+    MPRemoteCommandCenter *cc = self.nowPlaying.remoteCommandCenter;
     __weak __typeof__(self) ws = self;
     cc.playCommand.enabled = YES;
     [cc.playCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) {
@@ -916,8 +951,9 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 
 - (void)updateNowPlayingMeta {
     MFSlotItem *cur = self.slots.firstObject;
-    if (!cur) { [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = nil; return; }
+    if (!cur) { self.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo = nil; return; }
     NSMutableDictionary *info = [NSMutableDictionary dictionary];
+    info[MPNowPlayingInfoPropertyMediaType] = @(MPNowPlayingInfoMediaTypeAudio);
     if (cur.title) info[MPMediaItemPropertyTitle] = cur.title;
     if (cur.artist) info[MPMediaItemPropertyArtist] = cur.artist;
     if (cur.album) info[MPMediaItemPropertyAlbumTitle] = cur.album;
@@ -928,19 +964,19 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     double pos = it ? CMTimeGetSeconds(it.currentTime) : 0;
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(isfinite(pos) ? pos : 0);
     info[MPNowPlayingInfoPropertyPlaybackRate] = @(self.player.rate);
-    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = info;
+    self.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo = info;
     [self loadArtworkForSlot:cur];  // 封面异步补
 }
 
 /// 状态变化时只刷 elapsed/rate（保留 meta/封面），避免每次重建整份
 - (void)updateNowPlayingPlayback {
-    NSMutableDictionary *info = [[MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo mutableCopy];
+    NSMutableDictionary *info = [self.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo mutableCopy];
     if (!info) return;
     AVPlayerItem *it = self.player.currentItem;
     double pos = (it && !self.stopped) ? CMTimeGetSeconds(it.currentTime) : 0;
     info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(isfinite(pos) ? pos : 0);
     info[MPNowPlayingInfoPropertyPlaybackRate] = @(self.player.rate);
-    [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = info;
+    self.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo = info;
 }
 
 - (void)loadArtworkForSlot:(MFSlotItem *)slot {
@@ -957,10 +993,10 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
             MFSlotItem *cur = ws.slots.firstObject;
             // 当前曲 + 封面地址都未变才贴（防切歌错位 + updateMeta 改封面竞态）
             if (![cur.cacheKey isEqualToString:cacheKey] || ![cur.artwork isEqualToString:artwork]) return;
-            NSMutableDictionary *info = [[MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo mutableCopy] ?: [NSMutableDictionary dictionary];
+            NSMutableDictionary *info = [ws.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo mutableCopy] ?: [NSMutableDictionary dictionary];
             info[MPMediaItemPropertyArtwork] = [[MPMediaItemArtwork alloc] initWithBoundsSize:img.size
                                                                               requestHandler:^UIImage *(CGSize size) { return img; }];
-            [MPNowPlayingInfoCenter defaultCenter].nowPlayingInfo = info;
+            ws.nowPlaying.nowPlayingInfoCenter.nowPlayingInfo = info;
         }];
     });
 }
@@ -1023,8 +1059,16 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 /// 路由变化：旧设备不可用（拔耳机/断蓝牙）→ 暂停，防外放
 - (void)handleRouteChange:(NSNotification *)note {
     NSInteger reason = [note.userInfo[AVAudioSessionRouteChangeReasonKey] integerValue];
-    if (reason != AVAudioSessionRouteChangeReasonOldDeviceUnavailable) return;
-    [self remotePause];  // 拔耳机等旧设备断开：系统要求暂停
+    if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
+        [self remotePause];  // 拔耳机等旧设备断开，防止外放。
+    } else if (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+               reason == AVAudioSessionRouteChangeReasonRouteConfigurationChange) {
+        [self runOnMain:^{
+            if (!self.playWhenReady || self.stopped || self.interruptedWhilePlaying) return;
+            [self activatePlaybackSession];
+            [self updateNowPlayingPlayback];
+        }];
+    }
 }
 
 @end

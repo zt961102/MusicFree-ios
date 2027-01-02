@@ -14,12 +14,17 @@
 - 支持一键重试所有下载失败的歌曲
 - 支持反转歌单顺序，新加的歌曲仍排在最前
 - 支持将歌单中的一首或多首歌曲移到最前或最后
+- 支持扫描重复下载和残留文件，清理前可查看预计释放的空间
+- 支持对比同一首歌的不同音质，手动选择要清理的版本
+- 支持在 iOS 上从相册选择主题背景图片
 
 ### 变更
 
 - 更新说明在条目左侧显示分类标签，条目间距也加大了。
 - 调整了桌面歌词卡的字号上限，歌词可以调得更大了（#750）
 - 下载管理中的排队任务合并到“进行中”
+- 下载前会检查已有的歌曲，减少重复下载
+- 优化 iOS 车载切歌和播放时的音频切换
 
 ### 修复
 
@@ -55,12 +60,17 @@
 - Retry all failed downloads at once
 - Reverse a playlist while keeping newly added songs at the top
 - Move one or more songs to the top or bottom of a playlist
+- Scan for duplicate downloads and leftover files and preview how much space you can free
+- Compare quality versions of the same song and choose which copies to delete
+- Choose a theme background from Photos on iOS
 
 ### Changed
 
 - Update notes show category tags on the left and leave more space between entries.
 - The desktop lyrics card now has larger font size options (#750)
 - Queued downloads now appear under In progress
+- Existing files are checked before downloading to avoid duplicate copies
+- Better support for in-car track controls and switching between audio apps on iOS
 
 ### Fixed
 

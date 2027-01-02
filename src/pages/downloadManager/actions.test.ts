@@ -8,6 +8,9 @@ import { showDownloadOverflowMenu } from './actions';
 
 import type { DownloadedEntry } from '@/core/download';
 
+jest.mock('@/widgets/overlays/DownloadCleanupPanel', () => ({
+    showDownloadCleanup: jest.fn(),
+}));
 jest.mock('@/components/overlay', () => ({ showToast: jest.fn() }));
 jest.mock('@/core/download', () => ({
     download: { getDownloaded: jest.fn(), cancelAll: jest.fn() },
@@ -53,12 +56,12 @@ beforeEach(() => {
 
 it('只剩已完成时也可以清空，仅删除下载文件', async () => {
     showDownloadOverflowMenu(empty, entries);
-    expect(menu()).toHaveLength(1);
-    expect(menu()[0]).toMatchObject({
+    expect(menu()).toHaveLength(2);
+    expect(menu()[1]).toMatchObject({
         label: 'downloadManager.clearCompleted',
         danger: true,
     });
-    await menu()[0]!.onPress();
+    await menu()[1]!.onPress();
     expect(showConfirmDialog).toHaveBeenCalledWith(
         expect.objectContaining({ danger: true }),
     );
@@ -74,18 +77,19 @@ it('只剩已完成时也可以清空，仅删除下载文件', async () => {
 it('取消确认或权限被拒时不删文件', async () => {
     showDownloadOverflowMenu(empty, entries);
     jest.mocked(showConfirmDialog).mockResolvedValueOnce(false);
-    await menu()[0]!.onPress();
+    await menu()[1]!.onPress();
     expect(localMusic.requestFileWriteAccess).not.toHaveBeenCalled();
     jest.mocked(localMusic.requestFileWriteAccess).mockResolvedValueOnce(
         'blocked',
     );
-    await menu()[0]!.onPress();
+    await menu()[1]!.onPress();
     expect(localMusic.deleteFilesAt).not.toHaveBeenCalled();
 });
 
 it('不同于取消任务，跳过弹窗期间变更的记录，部分失败要提示', async () => {
     showDownloadOverflowMenu({ ...empty, inProgress: 1 }, entries);
     expect(menu().map(m => m.label)).toEqual([
+        'downloadCleanupPanel.title',
         'downloadManager.cancelAll',
         'downloadManager.clearCompleted',
     ]);
@@ -95,7 +99,7 @@ it('不同于取消任务，跳过弹窗期间变更的记录，部分失败要�
         failed: 1,
         failures: [{ code: 'io' }],
     });
-    await menu()[1]!.onPress();
+    await menu()[2]!.onPress();
     expect(localMusic.deleteFilesAt).toHaveBeenCalledWith([
         entries[1]!.file.path,
     ]);
@@ -107,7 +111,9 @@ it('不同于取消任务，跳过弹窗期间变更的记录，部分失败要�
 
 it('没有已完成记录时不展示清空操作', () => {
     showDownloadOverflowMenu(empty, []);
-    expect(showActionSheetPanel).not.toHaveBeenCalled();
+    expect(menu().map(item => item.label)).toEqual([
+        'downloadCleanupPanel.title',
+    ]);
 });
 
 it('同一路径重新下载的文件也不删', async () => {
@@ -116,13 +122,13 @@ it('同一路径重新下载的文件也不删', async () => {
         const current = entry(ref.id);
         return { ...current, file: { ...current.file, completedAt: 2 } };
     });
-    await menu()[0]!.onPress();
+    await menu()[1]!.onPress();
     expect(localMusic.deleteFilesAt).not.toHaveBeenCalled();
 });
 
 it('重复点击只执行一次，删除异常后可以重新操作', async () => {
     showDownloadOverflowMenu(empty, entries);
-    const clear = menu()[0]!.onPress;
+    const clear = menu()[1]!.onPress;
     jest.mocked(localMusic.deleteFilesAt).mockRejectedValueOnce(
         new Error('io'),
     );

@@ -1,3 +1,4 @@
+import { readDir } from '@dr.pogodin/react-native-fs';
 import { getDefaultStore } from 'jotai';
 
 import { downloadEngine, DownloadState } from '@/native/downloadEngine';
@@ -79,6 +80,8 @@ let mockTimerDown = false;
 let mockTimerDownCalls = 0;
 
 jest.mock('@dr.pogodin/react-native-fs', () => ({
+    readDir: jest.fn(async () => []),
+    read: jest.fn(async () => 'audio'),
     stat: jest.fn(async () => ({
         isFile: () => true,
         size: 1024,
@@ -94,6 +97,7 @@ const mockQueue = new Map<string, ActiveDownloadRecord>();
 jest.mock('../downloaded/store', () => ({
     openDownloadedStore: () => ({}),
     listDownloaded: () => [],
+    getDownloadedEntries: () => new Map(),
     readDownloaded: () => mockDownloadedEntry,
     writeDownloaded: (_store: unknown, entry: unknown) => entry,
     removeDownloaded: () => undefined,
@@ -241,7 +245,10 @@ function makeDeps(overrides?: {
             addFile: () => undefined,
             subscribeFilesDeleted: () => () => undefined,
         } as unknown as ILocalMusic,
-        mediaMeta: { setDownloadData: () => undefined },
+        mediaMeta: {
+            getLocalFiles: () => [],
+            setDownloadData: () => undefined,
+        },
     } as unknown as DownloadDeps;
 }
 
@@ -272,6 +279,42 @@ beforeEach(() => {
 });
 
 describe('入队', () => {
+    it.each(['standard', 'high'] as const)(
+        '移除记录后按已有文件检查 %s 下载，升级失败不重复下载相同音质',
+        async requested => {
+            const plugin = pluginWithSource('standard');
+            const deps = makeDeps({
+                plugin,
+                config: { 'basic.defaultDownloadQuality': requested },
+            });
+            const path = '/data/download/t-1 - a.mp3';
+            jest.mocked(readDir).mockResolvedValueOnce([
+                {
+                    name: 't-1 - a.mp3',
+                    path,
+                    size: 1024,
+                    mtime: new Date(1),
+                    isDirectory: () => false,
+                    isFile: () => true,
+                },
+            ] as never);
+            deps.mediaMeta.getLocalFiles = () => [
+                { path, quality: 'standard' },
+            ];
+            const download = await started(deps);
+            download.enqueue([itemOf('1')]);
+            await flush();
+            expect(mockStart).not.toHaveBeenCalled();
+            if (requested === 'standard') {
+                expect(mockQueue.size).toBe(0);
+                expect(plugin.methods.getMediaSource).not.toHaveBeenCalled();
+            } else {
+                expect(mockQueue.get(mediaKeyOf('1'))?.state).toBe('failed');
+                expect(plugin.methods.getMediaSource).toHaveBeenCalled();
+            }
+        },
+    );
+
     it('入队后交给原生，并带上落盘一致的传输身份', async () => {
         const download = await started(makeDeps());
 

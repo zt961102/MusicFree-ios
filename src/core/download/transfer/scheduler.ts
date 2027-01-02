@@ -689,6 +689,7 @@ export class Scheduler {
             this.#markFailed(key, selected.failure);
             return true;
         }
+        if ('reused' in selected) return true;
         const { source } = selected;
         const contentKey = contentKeyVia(fresh.item, source, selected);
         // 音质回退可能让这次解析落到与上次不同的音质，contentKey 随之改变。

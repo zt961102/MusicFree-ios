@@ -699,6 +699,25 @@
         "copyPath": "複製路徑",
         "exportFile": "匯出檔案"
     },
+    "downloadCleanupPanel": {
+        "title": "智慧去重與清理",
+        "scanning": "正在檢查下載目錄和音訊內容…",
+        "empty": "沒有發現需要清理的檔案",
+        "failed": "無法完成掃描，請檢查目錄權限或稍後重試",
+        "hint": "勾選的項目將被刪除。不同音質的版本請核對後手動勾選。",
+        "duplicate": "內容相同",
+        "quality": "較低音質",
+        "invalid": "無效音訊",
+        "temporary": "廢棄暫存檔",
+        "missing": "檔案已遺失，僅移除紀錄",
+        "keep": "保留 {name}",
+        "estimate": "已選 {count} 項，預計釋出 {size}",
+        "action": "清理所選",
+        "confirm": "確認清理所選項目？",
+        "message": "將永久刪除所選的 {count} 項，預計釋出 {size}。歌單會保留。",
+        "result": "已清理 {cleaned} 項，釋出 {size}，略過 {skipped} 項",
+        "unreadable": "有 {count} 項無法讀取，已略過"
+    },
     "downloadManager": {
         "title": "下載管理",
         "filter": {
@@ -940,6 +959,8 @@
             "color": "配色"
         },
         "background": {
+            "photos": "從相簿選擇",
+            "files": "從檔案選擇",
             "select": "選擇圖片",
             "replace": "更換圖片",
             "remove": "移除背景",

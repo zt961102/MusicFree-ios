@@ -13,6 +13,7 @@
 		4692E2BF9C7877CFAA28DAC9 /* NativeAudioTags.mm in Sources */ = {isa = PBXBuildFile; fileRef = 11805B953B74151B199B3EC8 /* NativeAudioTags.mm */; };
 		505566BE4F6560E5914723B1 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = 368C3D1FD71FE5721976BC44 /* ExpoModulesProvider.swift */; };
 		5BF0B84F2939482F3F4BE91F /* MFMediaCache.mm in Sources */ = {isa = PBXBuildFile; fileRef = 9A8646622F9FC77042923D92 /* MFMediaCache.mm */; };
+		86E99936CC8F4949AD7DF7CF /* NativePhotoPicker.mm in Sources */ = {isa = PBXBuildFile; fileRef = 71C179C7831C417D8C6823B4 /* NativePhotoPicker.mm */; };
 		5FCA13EAD33BA8FD2D78B31D /* NativeSystem.mm in Sources */ = {isa = PBXBuildFile; fileRef = C23AEFB0D3285B49C632C6FF /* NativeSystem.mm */; };
 		6A5F65FF2666C44E7E4D7307 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A544B16DE36E2D5481DA6A78 /* AVFoundation.framework */; };
 		6CE04ABD38BB44A1B33E5B72 /* MFResourceLoader.mm in Sources */ = {isa = PBXBuildFile; fileRef = 528125B163C1BE642E5B3DAE /* MFResourceLoader.mm */; };
@@ -55,6 +56,7 @@
 		73F7C469A6D826ADCB993921 /* MFAudioEngine.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = MFAudioEngine.mm; sourceTree = "<group>"; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = MusicFree/AppDelegate.swift; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = MusicFree/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		73FB8E80453B4FCE95A7BBBC /* NativePhotoPicker.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = NativePhotoPicker.h; sourceTree = "<group>"; };
 		8702D97E81448C9890AA9F5D /* NativeSystem.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = NativeSystem.h; sourceTree = "<group>"; };
 		9A8646622F9FC77042923D92 /* MFMediaCache.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = MFMediaCache.mm; sourceTree = "<group>"; };
 		9B4E1A217C3D48F59102BCDE /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
@@ -63,6 +65,7 @@
 		9B4E1A267C3D48F59102BCDE /* MFAudioEqualizer.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = MFAudioEqualizer.mm; sourceTree = "<group>"; };
 		A544B16DE36E2D5481DA6A78 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		A6FB096D1E907D7770E22F53 /* NativeSharedStorage.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = NativeSharedStorage.mm; sourceTree = "<group>"; };
+		71C179C7831C417D8C6823B4 /* NativePhotoPicker.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = NativePhotoPicker.mm; sourceTree = "<group>"; };
 		C23AEFB0D3285B49C632C6FF /* NativeSystem.mm */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.cpp.objcpp; path = NativeSystem.mm; sourceTree = "<group>"; };
 		C7E5ECFED66F6C5336A1147D /* MFMediaCache.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = MFMediaCache.h; sourceTree = "<group>"; };
 		D1A0E7B00000000000000011 /* MFContainerSniffer.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = MFContainerSniffer.h; sourceTree = "<group>"; };
@@ -233,7 +236,9 @@
 		CB7CE5B07C0F0E3BE90315CF /* system */ = {
 			isa = PBXGroup;
 			children = (
+				73FB8E80453B4FCE95A7BBBC /* NativePhotoPicker.h */,
 				8702D97E81448C9890AA9F5D /* NativeSystem.h */,
+				71C179C7831C417D8C6823B4 /* NativePhotoPicker.mm */,
 				C23AEFB0D3285B49C632C6FF /* NativeSystem.mm */,
 			);
 			name = system;
@@ -444,6 +449,7 @@
 				6CE04ABD38BB44A1B33E5B72 /* MFResourceLoader.mm in Sources */,
 				1F053C35ABBEABC43A61617C /* NativeAudioEngine.mm in Sources */,
 				CE7D949901EF94FFF88FFF2C /* NativeSharedStorage.mm in Sources */,
+				86E99936CC8F4949AD7DF7CF /* NativePhotoPicker.mm in Sources */,
 				5FCA13EAD33BA8FD2D78B31D /* NativeSystem.mm in Sources */,
 				4692E2BF9C7877CFAA28DAC9 /* NativeAudioTags.mm in Sources */,
 				D1A0E7B00000000000000022 /* MFContainerSniffer.mm in Sources */,
@@ -463,7 +469,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				ENABLE_BITCODE = NO;
 				INFOPLIST_FILE = MusicFree/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
@@ -471,7 +477,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.5;
+				MARKETING_VERSION = 1.0.6;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",
@@ -494,14 +500,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				INFOPLIST_FILE = MusicFree/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.4;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.5;
+				MARKETING_VERSION = 1.0.6;
 				OTHER_LDFLAGS = (
 					"$(inherited)",
 					"-ObjC",

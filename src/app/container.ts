@@ -8,7 +8,11 @@ import { AppWidget, provideAppWidget } from '@/core/appWidget';
 import { AudioEffect, provideAudioEffect } from '@/core/audioEffect';
 import { Backup, provideBackup } from '@/core/backup';
 import { Config, provideConfig } from '@/core/config';
-import { Download, provideDownload } from '@/core/download';
+import {
+    Download,
+    provideDownload,
+    provideDownloadCleanup,
+} from '@/core/download';
 import { ErrorLog, provideErrorLog } from '@/core/errorLog';
 import { FloatingLyric, provideFloatingLyric } from '@/core/floatingLyric';
 import { History, provideHistory } from '@/core/history';
@@ -128,6 +132,13 @@ export function assembleContainer(): void {
         mediaMeta,
     });
     provideDownload(download);
+    provideDownloadCleanup(
+        download.createCleanup({
+            playlist,
+            getQueue: () => player.getQueue(),
+            getCurrentMusic: () => player.getCurrentMusic(),
+        }),
+    );
 
     // —— 备份：编排各传输端口 + config（读快照组装信封）——
     const backup = new Backup({

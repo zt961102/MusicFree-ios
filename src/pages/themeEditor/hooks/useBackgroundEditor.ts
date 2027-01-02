@@ -9,7 +9,9 @@ import {
 } from '@/core/theme';
 import { useT } from '@/i18n';
 import { bakeCoverBitmap } from '@/infra/bakeCoverBitmap';
-import { pickFile } from '@/infra/documentPicker';
+import { pickFile, type PickedFile } from '@/infra/documentPicker';
+import { canPickPhoto, pickPhoto } from '@/infra/photoPicker';
+import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 
 import {
     accentFollowsWallpaper,
@@ -170,38 +172,64 @@ function useBackgroundEditor(pack: ThemePack | undefined): BackgroundEditor {
         if (!current) {
             return;
         }
-        const choose = async () => {
-            let picked;
-            try {
-                picked = await pickFile({ types: ['image/*'] });
-            } catch {
-                showToast(t('themeEditor.background.pickFailed'), {
-                    type: 'error',
-                });
-                return;
-            }
-            if (!picked || !mountedRef.current) {
-                return;
-            }
-            // 换图沿用当前的形状参数，只有首次设背景才落到默认值
-            const background = packRef.current?.background;
-            run(() =>
-                commit(
-                    current.id,
-                    { kind: 'pick', uri: picked.uri, name: picked.name },
-                    picked.uri,
-                    {
-                        blurRadius:
-                            background?.blurRadius ??
-                            THEME_BACKGROUND_BLUR_DEFAULT,
-                        focusX: background?.focusX ?? 0.5,
-                        focusY: background?.focusY ?? 0.5,
-                        scale: background?.scale ?? 1,
-                    },
-                ),
-            );
+        const choose = (photos: boolean) => {
+            if (runningRef.current || !mountedRef.current) return;
+            run(async () => {
+                let picked:
+                    | (PickedFile & { release?: () => Promise<void> })
+                    | undefined;
+                try {
+                    picked = photos
+                        ? await pickPhoto()
+                        : await pickFile({ types: ['image/*'] });
+                    if (
+                        !picked ||
+                        !mountedRef.current ||
+                        packRef.current?.id !== current.id
+                    )
+                        return;
+                    const background = packRef.current.background;
+                    await commit(
+                        current.id,
+                        { kind: 'pick', uri: picked.uri, name: picked.name },
+                        picked.uri,
+                        {
+                            blurRadius:
+                                background?.blurRadius ??
+                                THEME_BACKGROUND_BLUR_DEFAULT,
+                            focusX: background?.focusX ?? 0.5,
+                            focusY: background?.focusY ?? 0.5,
+                            scale: background?.scale ?? 1,
+                        },
+                    );
+                } catch {
+                    if (mountedRef.current)
+                        showToast(t('themeEditor.background.pickFailed'), {
+                            type: 'error',
+                        });
+                } finally {
+                    await picked?.release?.();
+                }
+            });
         };
-        choose().catch(() => undefined);
+        if (!canPickPhoto) {
+            choose(false);
+            return;
+        }
+        showActionSheetPanel({
+            items: [
+                {
+                    icon: 'image',
+                    label: t('themeEditor.background.photos'),
+                    onPress: () => choose(true),
+                },
+                {
+                    icon: 'folder-open',
+                    label: t('themeEditor.background.files'),
+                    onPress: () => choose(false),
+                },
+            ],
+        });
     }, [commit, run, t]);
 
     const reshape = useCallback(

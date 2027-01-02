@@ -1,6 +1,6 @@
 {
   "name": "MusicFree",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
@@ -117,6 +117,7 @@
         "NativeAudioEngine": "NativeAudioEngine",
         "NativeAudioTags": "NativeAudioTags",
         "NativeDownloadEngine": "NativeDownloadEngine",
+        "NativePhotoPicker": "NativePhotoPicker",
         "NativeSharedStorage": "NativeSharedStorage",
         "NativeSystem": "NativeSystem",
         "NativeTimer": "NativeTimer"

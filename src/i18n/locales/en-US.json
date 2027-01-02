@@ -736,6 +736,25 @@
         "copyPath": "Copy path",
         "exportFile": "Export file"
     },
+    "downloadCleanupPanel": {
+        "title": "Find duplicates and clean up",
+        "scanning": "Checking downloads and comparing audio files…",
+        "empty": "Nothing to clean up",
+        "failed": "Scan failed. Check folder access or try again later.",
+        "hint": "Checked items will be deleted. Review lower-quality versions before selecting them.",
+        "duplicate": "Identical copy",
+        "quality": "Lower quality",
+        "invalid": "Invalid audio",
+        "temporary": "Abandoned temporary file",
+        "missing": "Missing file, remove record only",
+        "keep": "Keep {name}",
+        "estimate": "Selected {count} · Estimated savings {size}",
+        "action": "Clean up",
+        "confirm": "Delete selected items?",
+        "message": "Permanently delete the selection ({count}) to free about {size}? Playlists will be kept.",
+        "result": "Cleaned {cleaned} · Freed {size} · Skipped {skipped}",
+        "unreadable": "Could not read {count} items. They were skipped."
+    },
     "downloadManager": {
         "title": "Downloads",
         "filter": {
@@ -986,6 +1005,8 @@
             "color": "Colors"
         },
         "background": {
+            "photos": "Choose from Photos",
+            "files": "Choose from Files",
             "select": "Choose image",
             "replace": "Replace image",
             "remove": "Remove background",

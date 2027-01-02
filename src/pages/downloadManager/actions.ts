@@ -4,6 +4,7 @@ import { localMusic } from '@/core/localMusic';
 import { t } from '@/i18n';
 import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
 import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
+import { showDownloadCleanup } from '@/widgets/overlays/DownloadCleanupPanel';
 
 import type { DownloadedEntry, DownloadSummary } from '@/core/download';
 
@@ -39,6 +40,11 @@ export function showDownloadOverflowMenu(
             onPress: () => download.resumeAll(),
         });
     }
+    items.push({
+        icon: 'copy' as const,
+        label: t('downloadCleanupPanel.title'),
+        onPress: () => showDownloadCleanup(),
+    });
     if (summary.inProgress + summary.failed > 0) {
         items.push({
             icon: 'trash-2' as const,
@@ -57,7 +63,6 @@ export function showDownloadOverflowMenu(
             onPress: () => confirmClearCompleted(completed),
         });
     }
-    if (items.length === 0) return;
     showActionSheetPanel({ items });
 }
 

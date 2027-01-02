@@ -5,6 +5,7 @@ import { resolveDownloadSource } from './source';
 
 import type { DownloadFailureReason } from './failure';
 import type { ActiveDownloadRecord, DownloadSource } from './types';
+import type { ReuseCheck } from '../downloaded/reuse';
 import type { IConfig } from '@/core/config';
 import type { IPluginManager, Plugin } from '@/core/plugin';
 import type { MediaRef, MusicItem, QualityKey } from '@/types';
@@ -47,12 +48,16 @@ class DownloadSources {
     readonly #config: IConfig;
     readonly #downloadedQuality: (ref: MediaRef) => QualityKey | undefined;
 
+    readonly #reuse?: ReuseCheck;
+
     constructor(
         plugins: IPluginManager,
         config: IConfig,
         downloadedQuality: (ref: MediaRef) => QualityKey | undefined,
+        reuse?: ReuseCheck,
     ) {
         this.#plugins = plugins;
+        this.#reuse = reuse;
         this.#config = config;
         this.#downloadedQuality = downloadedQuality;
     }
@@ -108,9 +113,13 @@ class DownloadSources {
     ): Promise<
         | { source: DownloadSource; platform: string; matchedId?: string }
         | { failure: DownloadFailureReason }
+        | { reused: true }
     > {
         const { item, mediaKey, enqueuedAt, requestedQuality } = record;
-        const ownedQuality = this.#downloadedQuality(item);
+        const local = await this.#reuse?.(record).catch(() => undefined);
+        if (local && !('ownedQuality' in local)) return local;
+        const ownedQuality =
+            this.#downloadedQuality(item) ?? local?.ownedQuality;
         const primary = this.#plugins.pickSourcePlugin(item);
         const direction =
             this.#config.get('basic.downloadQualityOrder') ?? 'asc';

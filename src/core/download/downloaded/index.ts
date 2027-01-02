@@ -67,7 +67,16 @@ export class DownloadedLibrary {
             // 播放器优先读已下载库，辅助标记写入失败不应让已保存的歌曲卡在队列。
         }
         // 被顶掉的旧文件已无人引用，交还调用方删盘；同路径覆写则无物可删
-        return differentFile ? { supersededPath: replaced.path } : {};
+        if (!differentFile) return {};
+        // 智能去重后，多个下载身份可能共用同一个文件。升级其中一首不能删掉另一首。
+        for (const entry of getDownloadedEntries().values()) {
+            if (
+                entry.mediaKey !== key &&
+                isSameFilePath(entry.file.path, replaced.path)
+            )
+                return {};
+        }
+        return { supersededPath: replaced.path };
     }
 
     /** 按 MediaRef 查已下载条目（未下载则 undefined）；O(1) 单键读 */
