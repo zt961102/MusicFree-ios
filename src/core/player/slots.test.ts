@@ -1811,6 +1811,34 @@ describe('SlotController · iOS 语义（重建沿用原生意图，远程意图
         mockDevice.os = 'ios';
     });
 
+    it('蓝牙耳机连续切上一首、下一首时按队列环绕并保留本地播放路径', async () => {
+        const C = track('c');
+        const { controller, hooks } = makeController(
+            RepeatMode.Queue,
+            {},
+            makeQueue([A, B, C]),
+        );
+        hooks.getDownloadedPath = item => '/dl/' + item.id + '.mp3';
+        await controller.setup();
+        await controller.play(A);
+        engine.setAudio.mockClear();
+        capturedRemote()({ command: 'prev' });
+        capturedRemote()({ command: 'next' });
+        capturedRemote()({ command: 'next' });
+        await flush();
+        expect(
+            engine.setAudio.mock.calls.map(([item, play]) => [
+                item.id,
+                item.localFilePath,
+                play,
+            ]),
+        ).toEqual([
+            [C.id, '/dl/c.mp3', true],
+            [A.id, '/dl/a.mp3', true],
+            [B.id, '/dl/b.mp3', true],
+        ]);
+    });
+
     it('已完成行选中的原始路径优先，下一首和播放全部按各自记录直读，队列不写路径', async () => {
         const { controller, hooks } = makeController();
         const path = '/var/mobile/Documents/download/中文 #50%.m4a';

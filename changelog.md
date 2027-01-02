@@ -24,7 +24,7 @@
 - 调整了桌面歌词卡的字号上限，歌词可以调得更大了（#750）
 - 下载管理中的排队任务合并到“进行中”
 - 下载前会检查已有的歌曲，减少重复下载
-- 优化 iOS 车载切歌和播放时的音频切换
+- 优化 iOS 上 CarPlay 和蓝牙耳机的上一首、下一首控制
 
 ### 修复
 
@@ -70,7 +70,7 @@
 - The desktop lyrics card now has larger font size options (#750)
 - Queued downloads now appear under In progress
 - Existing files are checked before downloading to avoid duplicate copies
-- Better support for in-car track controls and switching between audio apps on iOS
+- More reliable previous and next track controls for CarPlay and Bluetooth headphones on iOS
 
 ### Fixed
 

@@ -409,14 +409,22 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     }];
 }
 
-// CarPlay 路由优先接管音乐控制；离开车辆后仍遵守用户的混音偏好。
+// 根据正在出声的端口判断。仅配对、未选为输出的耳机不影响混音。
+- (BOOL)usesRemoteAudioOutput {
+    for (AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs) {
+        NSString *type = port.portType;
+        if ([type isEqualToString:AVAudioSessionPortCarAudio] ||
+            [type isEqualToString:AVAudioSessionPortBluetoothA2DP] ||
+            [type isEqualToString:AVAudioSessionPortBluetoothHFP] ||
+            [type isEqualToString:AVAudioSessionPortBluetoothLE]) return YES;
+    }
+    return NO;
+}
+
+// 蓝牙和 CarPlay 播放时优先接收媒体按键，切回其他输出后恢复用户的混音偏好。
 - (void)activatePlaybackSession {
     AVAudioSession *audio = AVAudioSession.sharedInstance;
-    BOOL carAudio = NO;
-    for (AVAudioSessionPortDescription *port in audio.currentRoute.outputs) {
-        if ([port.portType isEqualToString:AVAudioSessionPortCarAudio]) carAudio = YES;
-    }
-    AVAudioSessionCategoryOptions options = self.allowsMixing && !carAudio
+    AVAudioSessionCategoryOptions options = self.allowsMixing && ![self usesRemoteAudioOutput]
         ? AVAudioSessionCategoryOptionMixWithOthers : 0;
     NSError *error = nil;
     BOOL needsCategory = ![audio.category isEqualToString:AVAudioSessionCategoryPlayback] ||
@@ -896,6 +904,9 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         [ws togglePlayPause]; return MPRemoteCommandHandlerStatusSuccess;
     }];
     // next/prev/stop 走 JS（对齐 Android：JS 持权威队列）；都经 runOnMain 发事件
+    // 音乐按整首切换，不让按秒跳转的命令与耳机的上一首、下一首竞争。
+    cc.skipForwardCommand.enabled = NO;
+    cc.skipBackwardCommand.enabled = NO;
     cc.nextTrackCommand.enabled = YES;
     [cc.nextTrackCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) {
         [ws emitRemote:@"next"]; return MPRemoteCommandHandlerStatusSuccess;
@@ -1062,9 +1073,13 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     if (reason == AVAudioSessionRouteChangeReasonOldDeviceUnavailable) {
         [self remotePause];  // 拔耳机等旧设备断开，防止外放。
     } else if (reason == AVAudioSessionRouteChangeReasonNewDeviceAvailable ||
+               reason == AVAudioSessionRouteChangeReasonOverride ||
+               reason == AVAudioSessionRouteChangeReasonCategoryChange ||
                reason == AVAudioSessionRouteChangeReasonRouteConfigurationChange) {
         [self runOnMain:^{
             if (!self.playWhenReady || self.stopped || self.interruptedWhilePlaying) return;
+            // 容器可能在耳机接入后改写共享会话。只在外接设备播放时重新检查类别。
+            if (reason == AVAudioSessionRouteChangeReasonCategoryChange && ![self usesRemoteAudioOutput]) return;
             [self activatePlaybackSession];
             [self updateNowPlayingPlayback];
         }];
