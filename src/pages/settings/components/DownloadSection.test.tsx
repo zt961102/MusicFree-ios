@@ -63,6 +63,9 @@ function renderWithEnv(options: {
                 reset: jest.fn(),
             }),
         }));
+        jest.doMock('@/widgets/overlays/DownloadLocationDialog', () => ({
+            showDownloadLocationDialog: jest.fn(),
+        }));
         jest.doMock('@/core/download', () => ({
             isDownloadSupported: options.downloadSupported,
         }));
@@ -99,7 +102,7 @@ describe('DownloadSection 平台守卫', () => {
         expect(renderer.toJSON()).toBeNull();
     });
 
-    it('iOS 且尚未接入本地媒体扫描器时隐藏外部目录选择行与加入本地音乐开关，保留核心下载设置', () => {
+    it('iOS 展示下载目录和换源开关，隐藏重置目录及不支持的扫描设置', () => {
         const renderer = renderWithEnv({
             os: 'ios',
             downloadSupported: true,
@@ -107,7 +110,8 @@ describe('DownloadSection 平台守卫', () => {
             isDefaultDir: false,
         });
         const ids = testIdsOf(renderer);
-        expect(ids).not.toContain('action:settings.download.dir');
+        expect(ids).toContain('action:settings.download.dir');
+        expect(ids).toContain('switch:settings.download.changeSource');
         expect(ids).not.toContain('action:settings.download.dirReset');
         expect(ids).not.toContain('controlled:settings.download.addToLibrary');
         expect(ids).toContain('switch:settings.download.useCellularNetwork');

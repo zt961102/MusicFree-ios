@@ -70,6 +70,8 @@
             "shuffle": "随机播放"
         },
         "sort": "排序",
+        "moveToTop": "移到最前",
+        "moveToBottom": "移到最后",
         "sortOption": {
             "manual": "手动排序",
             "title": "按标题 · 正序",
@@ -387,6 +389,7 @@
         }
     },
     "playlistDetail": {
+        "reverseOrder": "反转排序",
         "createdAt": "创建于 {date}",
         "notFound": "歌单不存在",
         "degraded": "歌单存储异常，暂时无法编辑",
@@ -688,11 +691,18 @@
         },
         "empty": "还没有播放记录"
     },
+    "downloadLocationDialog": {
+        "directory": "下载目录",
+        "file": "文件位置",
+        "directoryHint": "歌曲保存在应用内。要存到“文件”，请在“已完成”中打开歌曲菜单，选择“文件位置”。",
+        "fileHint": "点“导出文件”，再选择“存储到文件”，可将歌曲另存到指定位置。",
+        "copyPath": "复制路径",
+        "exportFile": "导出文件"
+    },
     "downloadManager": {
         "title": "下载管理",
         "filter": {
             "inProgress": "进行中 {count}",
-            "queued": "排队中 {count}",
             "failed": "失败 {count}",
             "completed": "已完成 {count}"
         },
@@ -718,11 +728,11 @@
         },
         "empty": {
             "inProgress": "没有进行中的下载任务",
-            "queued": "没有排队中的下载任务",
             "failed": "没有失败的下载任务",
             "completed": "还没有下载过歌曲"
         },
         "pauseAll": "全部暂停",
+        "retryAll": "全部重试",
         "resumeAll": "全部继续",
         "cancelAll": "全部取消",
         "clearCompleted": "清空已下载",
@@ -737,7 +747,7 @@
         },
         "cancelAllConfirm": {
             "title": "取消全部下载？",
-            "message": "进行中和排队中的下载任务都会被取消，已下完的文件不受影响。"
+            "message": "进行中和失败的任务都会移除，已完成的文件不受影响。"
         },
         "a11y": {
             "pause": "暂停下载 {title}",
@@ -1562,6 +1572,8 @@
         "download": {
             "section": "下载",
             "dir": "下载目录",
+            "changeSource": "下载失败时自动切换音源",
+            "changeSourceHint": "音源不可用时，从其他已启用插件查找歌名和歌手匹配的歌曲",
             "dirReset": "恢复默认下载目录",
             "dirResetHint": "改回应用私有目录",
             "addToLibrary": "下载完成后加入本地音乐",

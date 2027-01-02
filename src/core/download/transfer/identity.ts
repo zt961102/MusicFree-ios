@@ -33,14 +33,19 @@ export function contentKeyOf(ref: MediaRef, quality: QualityKey): string {
 
 /**
  * #708 替代插件解析出的字节未必与原插件同档相同：换了解析插件就换一个 contentKey，
- * 不续接旧 `.part`（否则会把两份文件拼成一份）；用条目自己的插件时与 contentKeyOf 相同
+ * 不续接旧 `.part`（否则会把两份文件拼成一份）。自动换源还要区分同一插件搜出的不同录音。
+ * 没有经过搜索的原曲和手动指定的解析插件沿用旧键。
  */
 export function contentKeyVia(
     ref: MediaRef,
     source: { resolvedQuality: QualityKey },
-    via?: { platform: string },
+    via?: { platform: string; matchedId?: string },
 ): string {
     const key = contentKeyOf(ref, source.resolvedQuality);
+    if (via?.matchedId) {
+        const match = mediaKey({ platform: via.platform, id: via.matchedId });
+        return CryptoJS.SHA256(`${key}::match::${match}`).toString();
+    }
     return !via?.platform || via.platform === ref.platform
         ? key
         : CryptoJS.SHA256(`${key}::${via.platform}`).toString();

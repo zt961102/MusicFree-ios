@@ -174,6 +174,7 @@ function makeController(
         cache: {
             getStreamType: () => undefined,
             invalidate: jest.fn(),
+            forgetStreamType: jest.fn(),
         } as never,
         queue,
         hooks,
@@ -1825,6 +1826,51 @@ describe('SlotController · iOS 语义（重建沿用原生意图，远程意图
         await controller.play(B);
         expect(lastSetAudio().item.localFilePath).toBeUndefined();
     });
+
+    it.each(['E_SOURCE', 'E_UNSUPPORTED', 'E_DECODE'])(
+        'iOS 直读文件报 %s，原曲仅重试一次并跳过坏文件，不影响下一首或重新点播',
+        async code => {
+            const path = '/dl/a.mp3';
+            const resolve = jest.fn(async () => ({
+                ok: true as const,
+                source: {
+                    source: { url: 'file:///copy.wav' },
+                    streamType: StreamType.Progressive,
+                    quality: 'standard' as const,
+                },
+            }));
+            const { controller, hooks } = makeController(RepeatMode.Queue, {
+                resolve,
+            });
+            hooks.getDownloadedPath = item => '/dl/' + item.id + '.mp3';
+            await controller.setup();
+            await controller.play(A, { preferredLocalPath: path });
+            const first = lastSetAudio().item;
+            capturedError()({ code, item: first });
+            await flush();
+
+            const { item: retry, next } = lastSetAudio();
+            expect(retry.slotId).not.toBe(first.slotId);
+            expect(retry.localFilePath).toBeUndefined();
+            expect(next?.localFilePath).toBe('/dl/b.mp3');
+            expect(await capturedResolveSource()(retry)).toEqual({
+                url: 'file:///copy.wav',
+            });
+            expect(resolve).toHaveBeenCalledWith(
+                A,
+                'standard',
+                expect.objectContaining({ failedLocalPath: path }),
+            );
+            expect(hooks.onError).not.toHaveBeenCalled();
+
+            capturedError()({ code, item: retry });
+            await flush();
+            expect(engine.setAudio).toHaveBeenCalledTimes(2);
+            expect(hooks.onError).toHaveBeenCalledTimes(1);
+            await controller.play(A);
+            expect(lastSetAudio().item.localFilePath).toBe(path);
+        },
+    );
 
     it('Android 继续走原有解析，不跨桥传输本地路径', async () => {
         mockDevice.os = 'android';

@@ -9,8 +9,8 @@
  * **不删文件**：磁盘上的文件归 `localMusic`，本模块只听它广播的「文件已删除」、
  * 把自己那份记录收拾干净
  */
-import { mediaKey } from '@/utils/media';
-import { filePathKey } from '@/utils/path';
+import { isQualityBelow, mediaKey } from '@/utils/media';
+import { filePathKey, isSameFilePath } from '@/utils/path';
 
 import {
     getDownloadedEntries,
@@ -36,13 +36,21 @@ export class DownloadedLibrary {
     }
 
     /**
-     * 落一份已下载文件（下载完成入账）：整条替换
-     * 一首歌只留一份文件，故新文件直接顶掉旧的；
-     * 要不要为更高音质重下是入队时就判完的（只升不降），此处不再取舍
+     * 下载库只保留一份文件。旧任务的回执可能绕过解析时的音质筛选，
+     * 更低音质的副本只交给本地库，保留原有下载记录和播放路径。
      */
     recordFile(input: RecordDownloadedFileInput): RecordDownloadedFileResult {
         const key = mediaKey(input.item);
         const existing = this.#read(key);
+        const replaced = existing?.file;
+        const differentFile =
+            replaced && !isSameFilePath(replaced.path, input.file.path);
+        if (
+            differentFile &&
+            isQualityBelow(input.file.resolvedQuality, replaced.resolvedQuality)
+        ) {
+            return {};
+        }
         const saved = this.#put({
             item: existing?.item ?? input.item,
             mediaKey: key,
@@ -59,10 +67,7 @@ export class DownloadedLibrary {
             // 播放器优先读已下载库，辅助标记写入失败不应让已保存的歌曲卡在队列。
         }
         // 被顶掉的旧文件已无人引用，交还调用方删盘；同路径覆写则无物可删
-        const replaced = existing?.file.path;
-        return replaced !== undefined && replaced !== saved.file.path
-            ? { supersededPath: replaced }
-            : {};
+        return differentFile ? { supersededPath: replaced.path } : {};
     }
 
     /** 按 MediaRef 查已下载条目（未下载则 undefined）；O(1) 单键读 */

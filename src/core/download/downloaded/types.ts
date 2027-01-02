@@ -57,6 +57,6 @@ export interface RecordDownloadedFileInput {
 
 /**
  * 入账结果：`supersededPath` = 被本次替换掉、已无人引用的旧文件路径（调用方负责删盘）
- * 落库失败返 null，与「入账成功但没顶掉任何文件」（`{}`）区分开
+ * 落库失败返 null；无需删盘（包括保留了更高音质的原文件）返 `{}`
  */
 export type RecordDownloadedFileResult = { supersededPath?: string } | null;

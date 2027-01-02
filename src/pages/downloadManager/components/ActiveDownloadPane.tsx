@@ -1,5 +1,8 @@
+import { ContentColumn } from '@/components/layout/ContentColumn';
+import { Button } from '@/components/ui/Button';
 import { MediaList } from '@/components/ui/MediaList';
-import { useDownloadTasks } from '@/core/download';
+import { download, useDownloadTasks } from '@/core/download';
+import { space } from '@/design';
 import { useT } from '@/i18n';
 
 import { DownloadTaskRow } from './DownloadTaskRow';
@@ -15,11 +18,6 @@ interface ActiveDownloadPaneProps {
     contentContainerStyle?: StyleProp<ViewStyle>;
 }
 
-/**
- * 活动队列的一个筛选面
- *
- * 每个面各自订阅：把三个面的 hook 都提到页面顶层，会让看不见的两面也跟着重算与重渲
- */
 export function ActiveDownloadPane({
     filter,
     contentContainerStyle,
@@ -32,6 +30,27 @@ export function ActiveDownloadPane({
             data={tasks}
             keyExtractor={keyOf}
             renderItem={({ item }) => <DownloadTaskRow record={item} />}
+            ListHeaderComponent={
+                filter === 'failed' && tasks.length > 0 ? (
+                    <ContentColumn kind="list">
+                        <Button
+                            variant="soft"
+                            icon="refresh-cw"
+                            style={{
+                                marginHorizontal: space.lg,
+                                marginVertical: space.sm,
+                            }}
+                            onPress={() => {
+                                // 只重试本次列表里的失败项，调度器会复核状态并遵守网络和并发限制。
+                                for (const { item } of tasks)
+                                    download.retry(item);
+                            }}
+                        >
+                            {t('downloadManager.retryAll')}
+                        </Button>
+                    </ContentColumn>
+                ) : null
+            }
             empty={{
                 icon: 'download',
                 title: t(`downloadManager.empty.${filter}`),

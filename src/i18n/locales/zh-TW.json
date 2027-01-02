@@ -70,6 +70,8 @@
             "shuffle": "隨機播放"
         },
         "sort": "排序",
+        "moveToTop": "移到最前",
+        "moveToBottom": "移到最後",
         "sortOption": {
             "manual": "手動排序",
             "title": "依標題 · 正序",
@@ -387,6 +389,7 @@
         }
     },
     "playlistDetail": {
+        "reverseOrder": "反轉排序",
         "createdAt": "建立於 {date}",
         "notFound": "歌單不存在",
         "degraded": "歌單儲存異常，暫時無法編輯",
@@ -688,11 +691,18 @@
         },
         "empty": "還沒有播放記錄"
     },
+    "downloadLocationDialog": {
+        "directory": "下載目錄",
+        "file": "檔案位置",
+        "directoryHint": "歌曲儲存在 App 內。要存到「檔案」，請在「已完成」中開啟歌曲選單，選擇「檔案位置」。",
+        "fileHint": "點「匯出檔案」後選擇「儲存到檔案」，即可將歌曲另存到指定位置。",
+        "copyPath": "複製路徑",
+        "exportFile": "匯出檔案"
+    },
     "downloadManager": {
         "title": "下載管理",
         "filter": {
             "inProgress": "進行中 {count}",
-            "queued": "排隊中 {count}",
             "failed": "失敗 {count}",
             "completed": "已完成 {count}"
         },
@@ -718,11 +728,11 @@
         },
         "empty": {
             "inProgress": "沒有進行中的下載任務",
-            "queued": "沒有排隊中的下載任務",
             "failed": "沒有失敗的下載任務",
             "completed": "還沒有下載過歌曲"
         },
         "pauseAll": "全部暫停",
+        "retryAll": "全部重試",
         "resumeAll": "全部繼續",
         "cancelAll": "全部取消",
         "clearCompleted": "清空已下載",
@@ -737,7 +747,7 @@
         },
         "cancelAllConfirm": {
             "title": "取消全部下載？",
-            "message": "進行中和排隊中的下載任務都會被取消，已下完的檔案不受影響。"
+            "message": "進行中和失敗的任務都會移除，已完成的檔案不受影響。"
         },
         "a11y": {
             "pause": "暫停下載 {title}",
@@ -1562,6 +1572,8 @@
         "download": {
             "section": "下載",
             "dir": "下載目錄",
+            "changeSource": "下載失敗時自動切換音源",
+            "changeSourceHint": "音源無法使用時，從其他已啟用的外掛尋找歌名和歌手相符的歌曲",
             "dirReset": "恢復預設下載目錄",
             "dirResetHint": "改回應用私有目錄",
             "addToLibrary": "下載完成後加入本機音樂",

@@ -7,6 +7,7 @@ import { contentKeyOf } from './identity';
 import type { DownloadDeps } from '../types';
 import type { ActiveDownloadRecord } from './types';
 import type { ILocalMusic } from '@/core/localMusic';
+import type { DownloadErrorEvent } from '@/native/downloadEngine';
 import type { MusicItem } from '@/types';
 
 jest.mock('@/native/downloadEngine', () => ({
@@ -355,6 +356,26 @@ describe('传输途中切到移动网络', () => {
         expect(mockStart).toHaveBeenCalledTimes(2);
         // 代次必须递增，否则原生会拒绝这次续传
         expect(mockStart.mock.calls[1]![0].attemptId).toBeGreaterThan(1);
+    });
+
+    it('等待 Wi-Fi 时收到旧连接的网络错误，回到 Wi-Fi 后自动续传', async () => {
+        const download = await started();
+        download.enqueue([itemOf('1')]);
+        await flush();
+        const { taskId, attemptId } = mockStart.mock.calls[0]![0];
+        await switchNetwork('cellular');
+        const emit = jest.mocked(downloadEngine.onError).mock.calls[0]![0];
+        emit({ taskId, attemptId, code: 'network' } as DownloadErrorEvent);
+        await flush();
+        expect(mockQueue.get(keyOf('1'))?.state).toBe('pending');
+        expect(mockStart).toHaveBeenCalledTimes(1);
+
+        await switchNetwork('nonCellular');
+        expect(mockStart).toHaveBeenCalledTimes(2);
+        expect(mockStart.mock.calls[1]![0].taskId).toBe(taskId);
+        expect(mockStart.mock.calls[1]![0].attemptId).toBeGreaterThan(
+            attemptId,
+        );
     });
 
     it('worker 还没退出就切回 Wi-Fi，不许抢着续传', async () => {

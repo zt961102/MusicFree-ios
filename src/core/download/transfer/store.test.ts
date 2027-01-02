@@ -203,56 +203,28 @@ describe('筛选面与摘要', () => {
         expect(summary().inProgress).toBe(2);
     });
 
-    it('闸门放行时排队项属于「排队中」', async () => {
-        await seed([recordOf('1', 'pending', 1)]);
-
-        expect(tasksOf('queued')).toHaveLength(1);
-        expect(tasksOf('inProgress')).toHaveLength(0);
-        expect(summary().queued).toBe(1);
-    });
-
-    it('闸门拦着时排队项转入「进行中」（等待 Wi-Fi 不是排队）', async () => {
-        await seed([recordOf('1', 'pending', 1)]);
-
-        setWifiGateBlocked(true);
-
-        expect(tasksOf('queued')).toHaveLength(0);
-        expect(tasksOf('inProgress')).toHaveLength(1);
-        expect(summary()).toMatchObject({
-            downloading: 0, // 等 Wi-Fi 的没占槽
-            inProgress: 1,
-            queued: 0,
+    it('等并发、解析中和等 Wi-Fi 的任务都留在进行中，不重复计数', async () => {
+        await seed([recordOf('1', 'pending', 1), recordOf('2', 'pending', 2)]);
+        const tasks = createDownloadTasksAtom('inProgress');
+        const before = jotai.get(tasks);
+        expect(before.map(r => r.mediaKey)).toEqual([keyOf('1'), keyOf('2')]);
+        expect(summary()).toEqual({
+            downloading: 0,
+            paused: 0,
+            inProgress: 2,
+            failed: 0,
         });
-    });
-
-    it('已占槽正在解析音源的任务归「进行中」，不算排队', async () => {
-        await seed([recordOf('1', 'pending', 1), recordOf('2', 'pending', 2)]);
-
-        // 它们在库里还是 pending，但槽位已经占住——算排队的话，
-        // 用户会看到并发上限设了却全写着排队，以为设置没生效
         publishDownloadStarting(new Set([keyOf('1')]));
-
-        expect(tasksOf('inProgress').map(r => r.mediaKey)).toEqual([
-            keyOf('1'),
-        ]);
-        expect(tasksOf('queued').map(r => r.mediaKey)).toEqual([keyOf('2')]);
-        expect(summary()).toMatchObject({ inProgress: 1, queued: 1 });
-    });
-
-    it('闸门关着且同时有任务在解析时，每条排队只算一次', async () => {
-        await seed([recordOf('1', 'pending', 1), recordOf('2', 'pending', 2)]);
-
-        publishDownloadStarting(new Set([keyOf('1')]));
+        setDownloadIntervalHold(keyOf('2'));
         setWifiGateBlocked(true);
-
-        expect(tasksOf('inProgress')).toHaveLength(2);
-        expect(summary()).toMatchObject({ inProgress: 2, queued: 0 });
+        expect(jotai.get(tasks)).toBe(before);
+        expect(summary().inProgress).toBe(2);
     });
 
-    it('三个筛选面一律按入队时间排序，不按状态分段', async () => {
+    it('两个筛选面都按入队时间排序，不按状态分段', async () => {
         // 乱序插入 + 混合状态：若哪一面改成按状态分段或沿用存储枚举顺序，这里就会红
         await seed([
-            recordOf('5', 'paused', 50),
+            recordOf('5', 'pending', 50),
             recordOf('2', 'failed', 20),
             recordOf('4', 'downloading', 40),
             recordOf('1', 'downloading', 10),
@@ -264,7 +236,7 @@ describe('筛选面与摘要', () => {
             keyOf('1'), // downloading
             keyOf('3'), // paused
             keyOf('4'), // downloading
-            keyOf('5'), // paused
+            keyOf('5'), // pending
         ]);
         expect(tasksOf('failed').map(r => r.mediaKey)).toEqual([
             keyOf('2'),
@@ -297,7 +269,7 @@ describe('筛选面与摘要', () => {
             recordOf('2', 'pending', 20),
         ]);
 
-        expect(tasksOf('queued').map(r => r.mediaKey)).toEqual([
+        expect(tasksOf('inProgress').map(r => r.mediaKey)).toEqual([
             keyOf('1'),
             keyOf('2'),
             keyOf('3'),

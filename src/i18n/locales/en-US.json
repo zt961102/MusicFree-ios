@@ -70,6 +70,8 @@
             "shuffle": "Shuffle"
         },
         "sort": "Sort",
+        "moveToTop": "Move to top",
+        "moveToBottom": "Move to bottom",
         "sortOption": {
             "manual": "Manual order",
             "title": "Title · A–Z",
@@ -408,6 +410,7 @@
         }
     },
     "playlistDetail": {
+        "reverseOrder": "Reverse order",
         "createdAt": "Created on {date}",
         "notFound": "Playlist not found",
         "degraded": "Playlist storage error; editing unavailable",
@@ -725,11 +728,18 @@
         },
         "empty": "No listening history yet"
     },
+    "downloadLocationDialog": {
+        "directory": "Download folder",
+        "file": "File location",
+        "directoryHint": "Songs are stored in the app. To save a copy to Files, open a song’s menu in Completed and choose File location.",
+        "fileHint": "Tap Export file and choose Save to Files to save a copy in another folder.",
+        "copyPath": "Copy path",
+        "exportFile": "Export file"
+    },
     "downloadManager": {
         "title": "Downloads",
         "filter": {
             "inProgress": "In progress {count}",
-            "queued": "Queued {count}",
             "failed": "Failed {count}",
             "completed": "Completed {count}"
         },
@@ -755,11 +765,11 @@
         },
         "empty": {
             "inProgress": "No download tasks in progress",
-            "queued": "No download tasks queued",
             "failed": "No failed download tasks",
             "completed": "No songs downloaded yet"
         },
         "pauseAll": "Pause all",
+        "retryAll": "Retry all",
         "resumeAll": "Resume all",
         "cancelAll": "Cancel all",
         "clearCompleted": "Clear completed downloads",
@@ -776,7 +786,7 @@
         },
         "cancelAllConfirm": {
             "title": "Cancel all downloads?",
-            "message": "Active and queued download tasks will be canceled. Finished files are not affected."
+            "message": "In-progress and failed tasks will be removed. Completed files will be kept."
         },
         "a11y": {
             "pause": "Pause download of {title}",
@@ -1698,6 +1708,8 @@
         "download": {
             "section": "Downloads",
             "dir": "Download folder",
+            "changeSource": "Switch sources when a download fails",
+            "changeSourceHint": "If the source fails, search other enabled plugins for a matching title and artist.",
             "dirReset": "Reset download folder",
             "dirResetHint": "Back to the app's private folder",
             "addToLibrary": "Add downloads to local music",

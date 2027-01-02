@@ -12,6 +12,7 @@ import {
     QUALITY_KEYS,
     similarSearchTitle,
 } from '@/utils/media';
+import { isSameFilePath } from '@/utils/path';
 
 import {
     SourceCache,
@@ -184,16 +185,12 @@ export interface SourceResolverDeps extends PlayerDeps {
 }
 
 export interface ResolveOptions {
-    /**
-     * 允许相似歌兑底：跨插件模糊搜索换一首能播的（仅播放开启；下载不换歌，模糊匹配可能拿到不同的歌）
-     * 注意：替代源是「同一首换解析器」、不换歌，不受此开关限制
-     */
+    /** 允许跨插件模糊匹配相似歌；同曲换解析器不受此开关限制 */
     allowSimilarFallback?: boolean;
-    /**
-     * 本次播放优先使用的本地文件（裸路径）；仅属于当前 slot，不进入 MusicItem / 队列 / 会话
-     * 文件不可用时照常回退 mediaMeta 锚点与联网解析
-     */
+    /** 当前槽优先使用的本地文件，不写入队列或会话 */
     preferredLocalPath?: string;
+    /** iOS 直读失败后，本次重试跳过各个来源指向的同一文件 */
+    failedLocalPath?: string;
 }
 
 /**
@@ -257,7 +254,9 @@ export class SourceResolver {
         for (const { path, quality: localQuality } of anchored) {
             candidates.set(path, candidates.get(path) ?? localQuality);
         }
+        const failedPath = opts?.failedLocalPath;
         for (const [path, localQuality] of candidates) {
+            if (failedPath && isSameFilePath(path, failedPath)) continue;
             const remaining = deadline - Date.now();
             const isDownload = path === file?.path;
             if (!(await localFileAvailable(path, remaining, isDownload))) {

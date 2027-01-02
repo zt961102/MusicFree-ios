@@ -8,6 +8,7 @@ import {
     useAddDownloadsToLibrary,
 } from '@/core/localMusic';
 import { useT } from '@/i18n';
+import { showDownloadLocationDialog } from '@/widgets/overlays/DownloadLocationDialog';
 
 import { useDownloadDirSetting } from '../hooks/useDownloadDirSetting';
 
@@ -80,11 +81,27 @@ export function DownloadSection(): ReactElement | null {
                         />
                     )}
                 </>
-            ) : null}
+            ) : (
+                <ActionRow
+                    label={t('settings.download.dir')}
+                    description={downloadDir.dir}
+                    onPress={() =>
+                        showDownloadLocationDialog({
+                            kind: 'directory',
+                            path: downloadDir.dir,
+                        })
+                    }
+                />
+            )}
             <SwitchRow
                 configKey="basic.useCelluarNetworkDownload"
                 label={t('settings.download.useCellularNetwork')}
                 description={t('settings.download.useCellularNetworkHint')}
+            />
+            <SwitchRow
+                configKey="basic.tryChangeSourceWhenDownloadFail"
+                label={t('settings.download.changeSource')}
+                description={t('settings.download.changeSourceHint')}
             />
             {isMediaScannerSupported ? (
                 <ControlledSwitchRow

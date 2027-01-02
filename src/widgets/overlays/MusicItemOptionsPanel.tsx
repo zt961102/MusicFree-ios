@@ -24,11 +24,13 @@ import { useSleepTimerSummary } from '@/widgets/hooks/useSleepTimerSummary';
 import { showConfirmDialog } from '@/widgets/overlays/ConfirmDialog';
 
 import { showAddToPlaylistPanel } from './AddToPlaylistPanel';
+import { showDownloadLocationDialog } from './DownloadLocationDialog';
 import { showLyricSearchPanel } from './LyricSearchPanel';
 import {
     formatPlaybackRate,
     showPlaybackRatePicker,
 } from './playbackRatePicker';
+import { PlaylistMoveRows } from './PlaylistMoveRows';
 import { showSharePosterPanel } from './SharePosterPanel';
 import { showSleepTimerPanel } from './SleepTimerPanel';
 
@@ -37,7 +39,7 @@ import type { MusicItem } from '@/types';
 
 /**
  * 单曲「更多」面板的调用来源
- * 判据：source 只决定「从某集合移除」——移除≠删歌、一歌可同时属多集合
+ * source 决定移动、移除等操作针对哪个集合，一首歌可以同时属于多个集合。
  * 每首状态（收藏/已下载/歌词关联）不是 source、应由面板 live 读；当前仅收藏已接，余占位
  */
 export type MusicItemOptionsSource =
@@ -88,7 +90,8 @@ function MusicItemOptionsPanelView({
         platform: item.platform,
         id: item.id,
     })[0];
-    const hasLocalFile = localFile !== undefined;
+    const downloaded = download.getDownloaded(item)?.file;
+    const hasLocalFile = localFile !== undefined || downloaded !== undefined;
     const plugin = usePlugin(item.platform);
     const requestDownload = useRequestDownload();
     const supportsComment =
@@ -105,7 +108,7 @@ function MusicItemOptionsPanelView({
      * 不表达排队中、下载中这些中间态：它们转瞬即逝，进度该去下载管理页看，
      * 在单曲面板里多出两个点不动的中间态只会让这一行忐忑
      *
-     * **判据是播放锚点而非下载记录**，与列表标志、正在播放页保持同一根轴——
+     * 下载记录和播放锚点都能表明已有本地文件。
      * 「移除下载记录」刻意保留文件与锚点，若这里改问记录，那之后这一行会说「下载」
      * 而列表里同一首歌还标着「已下载」
      *
@@ -117,7 +120,9 @@ function MusicItemOptionsPanelView({
               label: t('musicItemOptionsPanel.download.downloaded'),
               // 展示的是这份文件实际命中的档，不是设置里的默认档；
               // 扫描进来的文件没有音质档概念，此时只显示「已下载」
-              value: localFile.quality
+              value: downloaded?.resolvedQuality
+                  ? t(`media.quality.${downloaded.resolvedQuality}`)
+                  : localFile?.quality
                   ? t(`media.quality.${localFile.quality}`)
                   : undefined,
           }
@@ -370,6 +375,25 @@ function MusicItemOptionsPanelView({
             </View>
 
             <ScrollView style={styles.body}>
+                {source.kind === 'localPlaylist' ? (
+                    <PlaylistMoveRows
+                        playlistId={source.playlistId}
+                        item={item}
+                        close={close}
+                    />
+                ) : null}
+                {downloaded ? (
+                    <PanelRow
+                        icon="folder-open"
+                        label={t('downloadLocationDialog.file')}
+                        onPress={() =>
+                            showDownloadLocationDialog({
+                                kind: 'file',
+                                path: downloaded.path,
+                            })
+                        }
+                    />
+                ) : null}
                 {/* 信息行：标签自带值，点按复制该值，不离开面板 */}
                 <PanelRow
                     icon="puzzle"
@@ -524,7 +548,7 @@ function MusicItemOptionsPanelView({
     );
 }
 
-/** 单曲「更多」面板：歌曲头（纯展示）+ 无底快捷条 + 动作列表；source 决定删除动作 */
+/** 单曲「更多」面板：歌曲头 + 快捷条 + 来源相关的动作列表 */
 export const showMusicItemOptionsPanel = definePanel(MusicItemOptionsPanelView);
 
 const styles = StyleSheet.create({

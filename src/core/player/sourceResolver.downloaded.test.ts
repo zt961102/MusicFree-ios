@@ -76,6 +76,38 @@ it('只有已完成记录时也能离线播放，保留实际音质，按段编�
     expect(resolveWith).not.toHaveBeenCalled();
 });
 
+it('同一份坏文件同时出现在首选路径、下载库和本地库，重试只读其他副本', async () => {
+    const { resolver, resolveWith } = createResolver([
+        { path: file.path },
+        { path: 'file://' + file.path },
+        { path: '/copy.wav' },
+    ]);
+    expect(
+        await resolver.resolve(item, 'standard', {
+            preferredLocalPath: file.path,
+            failedLocalPath: file.path,
+        }),
+    ).toMatchObject({ source: { source: { url: 'file:///copy.wav' } } });
+    expect(stat).not.toHaveBeenCalled();
+    expect(jest.mocked(exists).mock.calls).toEqual([['/copy.wav']]);
+    expect(getNetworkClass).not.toHaveBeenCalled();
+    expect(resolveWith).not.toHaveBeenCalled();
+    expect(await resolver.resolve(item, 'standard')).toMatchObject({
+        source: { quality: 'high' },
+    });
+});
+
+it('坏文件没有其他副本时，重试仍遵守移动网络播放限制', async () => {
+    const { resolver, resolveWith } = createResolver();
+    jest.mocked(getNetworkClass).mockResolvedValueOnce('cellular');
+    expect(
+        await resolver.resolve(item, 'standard', {
+            failedLocalPath: file.path,
+        }),
+    ).toEqual({ ok: false, reason: 'cellularBlocked' });
+    expect(resolveWith).not.toHaveBeenCalled();
+});
+
 it('显式指定的文件优先，其次是已完成文件，再考虑旧路径', async () => {
     const { resolver } = createResolver([{ path: '/old.mp3', quality: 'low' }]);
     expect(await resolver.resolve(item, 'standard')).toMatchObject({

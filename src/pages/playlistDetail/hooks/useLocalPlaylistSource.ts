@@ -104,34 +104,48 @@ export function useLocalPlaylistSource(id: string): MusicCollectionSource {
             : [],
     };
 
-    /** 排序：固定 9 模式、label 走共享排序词汇（枚举值即 i18n 叶子名）、当前项取快照 sortMode、选中落 core（失败给反馈） */
+    const degraded = status === 'degraded';
+    // 反转只重排当前展示的曲目，按手动顺序保存，后续新歌仍从顶部加入。
     const sortOptions: CollectionSortOption[] = SORT_MODES.map(mode => ({
         key: mode,
         label: t(`media.sortOption.${mode}`),
     }));
+    if (detail && !degraded && detail.musicList.length > 1) {
+        sortOptions.unshift({
+            key: 'reverse',
+            label: t('playlistDetail.reverseOrder'),
+        });
+    }
     const sort = detail
         ? {
               activeKey: detail.sortMode,
               options: sortOptions,
               onSelect: (key: string) => {
-                  playlist
-                      .setLocalPlaylistMusicSortMode(
-                          id,
-                          key as PlaylistMusicSortMode,
-                      )
-                      .catch(() =>
-                          showToast(t('feedback.operationFailed'), {
-                              type: 'error',
-                          }),
-                      );
+                  if (degraded) return;
+                  const failed = () =>
+                      showToast(t('feedback.operationFailed'), {
+                          type: 'error',
+                      });
+                  if (key === 'reverse') {
+                      if (detail.musicList.length < 2) return;
+                      playlist
+                          .reorderLocalPlaylistMusic(
+                              id,
+                              [...detail.musicList].reverse(),
+                          )
+                          .catch(failed);
+                      return;
+                  }
+                  const mode = SORT_MODES.find(value => value === key);
+                  if (mode)
+                      playlist
+                          .setLocalPlaylistMusicSortMode(id, mode)
+                          .catch(failed);
               },
           }
         : undefined;
 
-    // degraded（存储只读）：排序/编辑/删除、以及单曲移除都禁用/不提供
-    const degraded = status === 'degraded';
-
-    // 单曲「更多」复用 MusicItemOptionsPanel；可写 → localPlaylist（自带「从歌单移除」）；degraded 退 generic、不给移除
+    // 只读歌单退到通用单曲面板，不提供移动或移除操作。
     const itemOptionsSource = useMemo<MusicItemOptionsSource>(
         () =>
             degraded

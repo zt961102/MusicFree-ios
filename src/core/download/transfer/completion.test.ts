@@ -1,5 +1,6 @@
 import { exists, stat, unlink } from '@dr.pogodin/react-native-fs';
 
+import { setIosSandboxDocumentsDir } from '@/infra/iosSandbox';
 import { downloadEngine } from '@/native/downloadEngine';
 
 import { Download } from '..';
@@ -182,6 +183,35 @@ beforeEach(() => {
 });
 
 describe('完成入账（回执重放）', () => {
+    it('iOS 嵌套沙盒重放旧回执时，用实际文件路径核验并写入两个库', async () => {
+        const guest = '/Data/Application/Guest/Documents';
+        const docs = `/var/mobile/Containers/Data/Application/11111111-2222-3333-4444-555555555555/Documents${guest}`;
+        const path = `${docs}/download/t.mp3`;
+        setIosSandboxDocumentsDir(docs);
+        try {
+            mockRecords.push({ ...record, state: 'failed' });
+            mockReceipts.mockResolvedValue([
+                { ...receipt, path: `${docs}${guest}/download/t.mp3` },
+            ]);
+
+            await replay();
+
+            expect(mockStat).toHaveBeenCalledWith(path);
+            expect(mockWriteDownloaded).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    file: expect.objectContaining({ path }),
+                }),
+            );
+            expect(deps.localMusic.addFile).toHaveBeenCalledWith(
+                expect.objectContaining({ path }),
+            );
+            expect(mockRemoved).toEqual([record.mediaKey]);
+            expect(mockAck).toHaveBeenCalledWith(receipt.taskId);
+        } finally {
+            setIosSandboxDocumentsDir('');
+        }
+    });
+
     it('落本地库 → 移出队列 → 确认回执', async () => {
         mockRecords.push(record);
         mockReceipts.mockResolvedValue([receipt]);
@@ -242,6 +272,33 @@ describe('完成入账（回执重放）', () => {
         await replay();
         expect(mockWriteDownloaded).not.toHaveBeenCalled();
         expect(mockAck).toHaveBeenCalledWith('task-1');
+    });
+
+    it('重放已落盘的低音质回执时，保留下载库原有的高音质文件', async () => {
+        mockRecords.push(record);
+        mockReceipts.mockResolvedValue([receipt]);
+        mockReadDownloaded.mockReturnValue({
+            item,
+            mediaKey: JSON.stringify(['demo', 'song-1']),
+            file: {
+                path: '/data/download/old.flac',
+                extension: 'flac',
+                sizeBytes: 4096,
+                completedAt: 1_600_000_000_000,
+                resolvedQuality: 'super',
+            },
+        });
+
+        await replay();
+
+        expect(mockDeleteFilesAt).not.toHaveBeenCalled();
+        expect(mockWriteDownloaded).not.toHaveBeenCalled();
+        expect(deps.mediaMeta.setDownloadData).not.toHaveBeenCalled();
+        expect(deps.localMusic.addFile).toHaveBeenCalledWith(
+            expect.objectContaining({ path: receipt.path }),
+        );
+        expect(mockRemoved).toEqual([record.mediaKey]);
+        expect(mockAck).toHaveBeenCalledWith(receipt.taskId);
     });
 
     it('重下顶掉的旧文件会被删除', async () => {

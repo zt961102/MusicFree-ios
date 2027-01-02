@@ -2,10 +2,10 @@
  * 把「一首歌 + 想要的音质」解析成「一条现在能下的直链」
  *
  * 只管「能不能拿到源」，不管「什么时候拿」也不管拿到之后干什么：无状态、不碰队列。
- * 插件是第三方 JS，故本模块只做归一化与逐档回退；**超时由调度方负责**（唯一超时所有者）
+ * 插件是第三方 JS，故本模块只做归一化与逐档回退；**超时由 DownloadSources 负责**（唯一超时所有者）
  */
 import { cloneJson } from '@/utils/json';
-import { isQualityKey, QUALITY_KEYS } from '@/utils/media';
+import { isQualityBelow, isQualityKey, QUALITY_KEYS } from '@/utils/media';
 
 import type { DownloadSource } from './types';
 import type { Plugin } from '@/core/plugin';
@@ -34,7 +34,7 @@ export function getQualityFallbackOrder(
  * 下载源解析：按下载音质回退调 `plugin.getMediaSource`，取首个可下载候选（http(s) progressive 直链）
  * 每个候选统一归一化（校验/复制 headers、并入 userAgent、采信插件声明的实际音质）；无效候选跳过继续回退，
  * getMediaSource 抛错视为该档无源；全部失败返 null
- * 注：单次调用与整次回退的超时由下载调度统一负责（唯一超时所有者），此处不另计时
+ * 注：单次调用与整次回退的超时由 DownloadSources 统一负责（唯一超时所有者），此处不另计时
  * 注：URL 内嵌 basic auth 归一化（player 有）属边缘场景，暂未做
  */
 export async function resolveDownloadSource(
@@ -42,6 +42,8 @@ export async function resolveDownloadSource(
     music: DeepReadonly<MusicItem>,
     target: QualityKey,
     direction: 'asc' | 'desc',
+    canContinue: () => boolean = () => true,
+    ownedQuality?: QualityKey,
 ): Promise<DownloadSource | null> {
     // 传一次性普通快照给插件，避免插件原地修改污染 registry 持有的真相源；不可序列化则无法安全解析
     const snapshot = cloneJson(music) as MusicItem | undefined;
@@ -49,11 +51,18 @@ export async function resolveDownloadSource(
         return null;
     }
     for (const quality of getQualityFallbackOrder(target, direction)) {
+        if (!canContinue()) return null;
+        // 升级下载完成后会替换原文件，换源和音质回退也只能选更高档。
+        if (ownedQuality && !isQualityBelow(ownedQuality, quality)) continue;
         const ms = await plugin.methods
             .getMediaSource(snapshot, quality)
             .catch(() => null);
         const source = normalizeSource(ms, quality);
-        if (source) {
+        if (
+            source &&
+            (!ownedQuality ||
+                isQualityBelow(ownedQuality, source.resolvedQuality))
+        ) {
             return source;
         }
     }

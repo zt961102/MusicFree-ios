@@ -20,7 +20,7 @@ import { selectedPaneAtom } from './store';
 import type { DownloadPane } from './store';
 
 /**
- * 下载管理页：摘要 + 四个筛选面（进行中 / 排队中 / 失败 / 已完成）
+ * 下载管理页：摘要 + 三个筛选面（进行中 / 失败 / 已完成）
  *
  * 页面只做装配与筛选切换；每个面各自订阅自己的数据，看不见的面不产生开销
  */
@@ -44,8 +44,6 @@ export default function DownloadManagerScreen() {
                 ? 'inProgress'
                 : summary.failed > 0
                 ? 'failed'
-                : summary.queued > 0
-                ? 'queued'
                 : 'completed',
         );
     }, [selected, setSelected, summary]);
@@ -58,12 +56,6 @@ export default function DownloadManagerScreen() {
                 key: 'inProgress',
                 label: t('downloadManager.filter.inProgress', {
                     count: summary.inProgress,
-                }),
-            },
-            {
-                key: 'queued',
-                label: t('downloadManager.filter.queued', {
-                    count: summary.queued,
                 }),
             },
             {
@@ -89,8 +81,7 @@ export default function DownloadManagerScreen() {
     );
 
     // 即便活动队列已空，也要能从菜单清空已下载文件。
-    const hasActiveTask =
-        summary.inProgress + summary.queued + summary.failed > 0;
+    const hasActiveTask = summary.inProgress + summary.failed > 0;
     const overflow = useMemo(
         () =>
             hasActiveTask || completed.length > 0

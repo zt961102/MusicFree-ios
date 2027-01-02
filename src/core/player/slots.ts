@@ -49,6 +49,7 @@ interface Slot {
     quality: QualityKey;
     /** 本次播放首选的文件，随槽生效，不持久化 */
     preferredLocalPath?: string;
+    failedLocalPath?: string;
 }
 
 /** SlotController 回读 Player 态 + 上报状态的回调 */
@@ -427,6 +428,7 @@ export class SlotController {
             {
                 allowSimilarFallback: true,
                 preferredLocalPath: match.slot.preferredLocalPath,
+                failedLocalPath: match.slot.failedLocalPath,
             },
         );
         if (this.#disposed) {
@@ -778,20 +780,25 @@ export class SlotController {
         const retryable =
             code === AudioErrorCode.Source ||
             code === AudioErrorCode.Unsupported ||
+            (code === AudioErrorCode.Decode &&
+                !!slot.audioItem.localFilePath) ||
             (code === AudioErrorCode.Resolve &&
                 this.#prefetchFailedSlots.delete(slot.slotId));
         if (retryable && !this.#retried.has(cacheKey)) {
             this.#retried.add(cacheKey);
             this.#cache.invalidate(cacheKey); // 失效源 → 重解析拿新鲜结果
-            await this.#reloadCurrent(slot);
+            await this.#reloadCurrent(slot, slot.audioItem.localFilePath);
             return;
         }
-        // 不可重试（E_DECODE / E_RESOLVE / E_UNKNOWN）或已重试过 → 停 / 跳
+        // 不可重试或已重试过 → 停 / 跳
         await this.#applyErrorPolicy(slot);
     }
 
     /** 重发当前槽（新 slotId + 重解析；顺带拾取新学到 / 已忘记的 streamType） */
-    async #reloadCurrent(slot: Slot): Promise<void> {
+    async #reloadCurrent(
+        slot: Slot,
+        failedLocalPath = slot.failedLocalPath,
+    ): Promise<void> {
         if (this.#current !== slot || this.#intent === 'stopped') {
             return;
         }
@@ -799,6 +806,7 @@ export class SlotController {
             slot.item,
             slot.quality,
             slot.preferredLocalPath,
+            failedLocalPath,
         );
         await this.#commitRebuild(rebuilt, this.#renewedNext());
     }
@@ -945,17 +953,8 @@ export class SlotController {
             if (which === 'current') {
                 await this.#syncIntentFromNative();
             }
-            if (
-                which === 'current' &&
-                this.#current?.slotId === slotId &&
-                this.#intent !== 'stopped'
-            ) {
-                const rebuilt = this.#makeSlot(
-                    this.#current.item,
-                    this.#current.quality,
-                    this.#current.preferredLocalPath,
-                );
-                await this.#commitRebuild(rebuilt, this.#renewedNext());
+            if (which === 'current' && this.#current?.slotId === slotId) {
+                await this.#reloadCurrent(this.#current);
             } else if (which === 'next' && this.#next?.slotId === slotId) {
                 const rebuilt = this.#makeSlot(
                     this.#next.item,
@@ -1036,6 +1035,7 @@ export class SlotController {
         item: MusicItem,
         quality: QualityKey,
         preferredLocalPath?: string,
+        failedLocalPath?: string,
     ): Slot {
         const slotId = ++this.#slotSeq;
         const cacheKey = sourceCacheKey(item, quality);
@@ -1048,11 +1048,12 @@ export class SlotController {
                 slotId,
                 cacheKey,
                 streamType: this.#cache.getStreamType(cacheKey),
-                ...(os === 'ios' && {
-                    localFilePath:
-                        preferredLocalPath ??
-                        this.#hooks.getDownloadedPath?.(item),
-                }),
+                ...(os === 'ios' &&
+                    !failedLocalPath && {
+                        localFilePath:
+                            preferredLocalPath ??
+                            this.#hooks.getDownloadedPath?.(item),
+                    }),
                 // 类型不对的展示字段会让原生拒掉整次下发，只给合法的（#746）
                 ...nativeDisplayFields(item),
                 // 本地歌的内嵌封面走本地插件那条 TagLib 链路，原生不必再解一份落缓存
@@ -1061,6 +1062,7 @@ export class SlotController {
             item,
             quality,
             preferredLocalPath,
+            failedLocalPath,
         };
     }
 

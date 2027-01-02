@@ -74,6 +74,8 @@ export interface ConfigSchema {
     'basic.defaultDownloadQuality': QualityKey;
     /** 下载：默认音质缺失时的回退方向（asc=往更高、desc=往更低） */
     'basic.downloadQualityOrder': 'asc' | 'desc';
+    /** 下载：原音源不可用时从其它已启用插件匹配同一首歌 */
+    'basic.tryChangeSourceWhenDownloadFail': boolean;
     /** 下载：使用移动网络下载（关则仅 Wi-Fi，移动网络下暂停等 Wi-Fi）；对齐 useCelluarNetworkPlay 的冻结拼写 Celluar */
     'basic.useCelluarNetworkDownload': boolean;
     /**
@@ -199,6 +201,7 @@ export const configDefaults: Partial<ConfigSchema> = {
     'basic.downloadInterval': 0,
     'basic.defaultDownloadQuality': 'standard',
     'basic.downloadQualityOrder': 'asc',
+    'basic.tryChangeSourceWhenDownloadFail': false,
     'basic.useCelluarNetworkDownload': false,
     'basic.downloadPath': '',
     'lyric.autoSearchLyric': false,
@@ -277,6 +280,7 @@ export const configRules = {
     'basic.downloadInterval': integerInRange(0, 60_000),
     'basic.defaultDownloadQuality': isQualityKey,
     'basic.downloadQualityOrder': oneOf('asc', 'desc'),
+    'basic.tryChangeSourceWhenDownloadFail': isBoolean,
     'basic.useCelluarNetworkDownload': isBoolean,
     // 空串（用默认目录）或绝对路径。这里只挡明显不成形的值：形态的最终判据是
     // core/download 的 isUsableDownloadDir（写入侧一律经 normalizeDownloadDir，

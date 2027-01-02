@@ -214,6 +214,7 @@ const SETTINGS_WHITELIST: readonly Exclude<
     'basic.useCelluarNetworkDownload',
     'basic.defaultDownloadQuality',
     'basic.downloadQualityOrder',
+    'basic.tryChangeSourceWhenDownloadFail',
     'basic.maxDownload',
     'basic.downloadInterval',
     'lyric.autoSearchLyric',

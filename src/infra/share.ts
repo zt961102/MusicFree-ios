@@ -1,5 +1,5 @@
 /**
- * 系统分享：文本走 RN Share，图片走 expo-sharing（自带 FileProvider，Android 无需手工配置）
+ * 系统分享：文本走 RN Share，本地文件走 expo-sharing（自带 FileProvider，Android 无需手工配置）
  * 用户取消不报错（两者取消都 resolve）
  */
 import { shareAsync } from 'expo-sharing';
@@ -15,9 +15,11 @@ export async function shareText(text: string, title?: string): Promise<void> {
     );
 }
 
-/** 打开系统分享面板分享本地图片；path 可为裸路径或 file:// URI */
-export async function shareImage(path: string, title?: string): Promise<void> {
+/** 打开系统分享面板分享本地文件；path 可为裸路径或 file:// URI */
+async function shareFile(path: string, title?: string): Promise<void> {
     await shareAsync(localPathToUri(path), {
         dialogTitle: title,
     });
 }
+
+export { shareFile, shareFile as shareImage };

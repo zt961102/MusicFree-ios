@@ -6,6 +6,7 @@
  */
 import { exists, stat } from '@dr.pogodin/react-native-fs';
 
+import { reanchorIosPath } from '@/infra/iosSandbox';
 import { withTimeout } from '@/infra/timer';
 import { downloadEngine } from '@/native/downloadEngine';
 
@@ -94,13 +95,11 @@ export class CompletionCommitter {
             downloadEngine.ackCompletion(receipt.taskId);
             return;
         }
-        const completedAt = await withTimeout(
-            fileCompletedAt(receipt.path),
-            5000,
-            {
-                runInBackground: false,
-            },
-        ).catch(() => 'unreadable' as const);
+        // 重放的 iOS 回执可能带着重复的沙盒目录，核验和两个库都用同一条实际路径。
+        const path = reanchorIosPath(receipt.path);
+        const completedAt = await withTimeout(fileCompletedAt(path), 5000, {
+            runInBackground: false,
+        }).catch(() => 'unreadable' as const);
         // 取消命令不等这把锁。核验文件期间原任务可能已经消失或被换掉。
         const current = this.#registry.get(ownerKey);
         if (
@@ -128,7 +127,7 @@ export class CompletionCommitter {
             saved = this.#recordDownloadedFile({
                 item: record.item,
                 file: {
-                    path: receipt.path,
+                    path,
                     extension: receipt.extension,
                     sizeBytes: receipt.sizeBytes,
                     completedAt,
@@ -147,7 +146,7 @@ export class CompletionCommitter {
         try {
             this.#localMusic.addFile({
                 item: record.item,
-                path: receipt.path,
+                path,
                 sizeBytes: receipt.sizeBytes,
                 addedAt: completedAt,
             });

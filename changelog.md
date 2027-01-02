@@ -9,11 +9,17 @@
 ### 新增
 
 - 支持在下载管理中一键清空已下载歌曲及其记录
+- 支持查看和复制下载路径，iOS 上还可将歌曲导出到“文件”
+- 支持在设置中开启下载失败时自动切换音源
+- 支持一键重试所有下载失败的歌曲
+- 支持反转歌单顺序，新加的歌曲仍排在最前
+- 支持将歌单中的一首或多首歌曲移到最前或最后
 
 ### 变更
 
 - 更新说明在条目左侧显示分类标签，条目间距也加大了。
 - 调整了桌面歌词卡的字号上限，歌词可以调得更大了（#750）
+- 下载管理中的排队任务合并到“进行中”
 
 ### 修复
 
@@ -26,7 +32,13 @@
 - 修复窄屏手机上英文界面部分文字显示不全或挤在一起的问题
 - 修复部分歌曲显示下载完成却无法离线播放的问题
 - 修复部分歌曲下载结束后仍显示下载中的问题
+- 修复 iOS 上同一首歌同时出现在下载失败和已完成里的问题
 - 修复 iOS 上已删除的歌曲仍留在下载列表的问题
+- 修复 iOS 播放时缓冲结束后有时不会继续播放的问题
+- 修复升级下载音质时原文件可能被低音质版本替换的问题
+- 修复同一下载文件有多个路径时可能被误删的问题
+- 修复切回 Wi-Fi 后部分下载无法自动继续的问题
+- 修复 iOS 上下载文件损坏时有其他副本也无法播放的问题
 
 ### 开发者
 
@@ -38,11 +50,17 @@
 ### Added
 
 - Clear all downloaded songs and their records from Download Manager
+- View and copy download paths, and export songs to Files on iOS
+- An option to switch sources automatically when downloads fail
+- Retry all failed downloads at once
+- Reverse a playlist while keeping newly added songs at the top
+- Move one or more songs to the top or bottom of a playlist
 
 ### Changed
 
 - Update notes show category tags on the left and leave more space between entries.
 - The desktop lyrics card now has larger font size options (#750)
+- Queued downloads now appear under In progress
 
 ### Fixed
 
@@ -55,7 +73,13 @@
 - Some text in the English UI was cut off or crowded together on phones with narrow screens
 - Some songs marked as downloaded could not be played offline
 - Some songs still appeared to be downloading after the download had ended
+- The same song could appear in both failed and completed downloads on iOS
 - Deleted songs could remain in the downloads list on iOS
+- Playback sometimes stayed paused after buffering on iOS
+- A download quality upgrade could replace the original file with a lower-quality version
+- A downloaded file could be deleted by mistake when two paths referred to it
+- Some downloads failed to resume after reconnecting to Wi-Fi
+- On iOS, a damaged download could prevent playback even when another copy was available
 
 ### Developers
 

@@ -43,8 +43,8 @@ export interface DownloadProgress {
     readonly totalBytes: number;
 }
 
-/** 活动队列的三个筛选面（「已完成」不在此列：它由已下载库的 `useDownloadedList` 提供） */
-export type ActiveDownloadFilter = 'inProgress' | 'queued' | 'failed';
+/** 活动队列的两个筛选面（「已完成」不在此列：它由已下载库的 `useDownloadedList` 提供） */
+export type ActiveDownloadFilter = 'inProgress' | 'failed';
 
 /**
  * `pending` 任务当下处在哪一步；纯运行时态，不持久化，只对 `pending` 有意义
@@ -74,9 +74,8 @@ export interface DownloadSummary {
      * 拿它判「全部继续」会在闸门关着时给出一个点了没反应的动作
      */
     readonly paused: number;
-    /** 「进行中」筛选面的条数：下载中 + 已暂停 + 正在解析音源的 + 等 Wi-Fi 的 */
+    /** 「进行中」筛选面的条数：下载中 + 已暂停 + 全部待调度任务 */
     readonly inProgress: number;
-    readonly queued: number;
     readonly failed: number;
 }
 

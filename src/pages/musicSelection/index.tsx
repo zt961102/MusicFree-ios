@@ -16,6 +16,8 @@ import { useSelectionMode } from '@/hooks/useSelectionMode';
 import { useT } from '@/i18n';
 import { mediaKey } from '@/utils/media';
 import { firstNonBlank } from '@/utils/text';
+import { showActionSheetPanel } from '@/widgets/overlays/ActionSheetPanel';
+import { playlistMoveActions } from '@/widgets/overlays/PlaylistMoveRows';
 
 import { SelectionActionBar } from './components/SelectionActionBar';
 import { useBatchActions } from './hooks/useBatchActions';
@@ -69,6 +71,19 @@ export default function MusicSelectionScreen() {
         [applyRemoved],
     );
     const actions = useBatchActions(source, onRemoved);
+    const openMoveMenu = () => {
+        const reorder = source.reorder;
+        if (!reorder) return;
+        const moves = playlistMoveActions(
+            items,
+            selection.selectedItems,
+            order => {
+                // 成功后回到已更新的歌单，写入失败则保留选区供重试。
+                reorder(order).then(back.onPress, onWriteFailed);
+            },
+        );
+        if (moves.length) showActionSheetPanel({ items: moves });
+    };
 
     // 投影：曲名 + 「歌手 - 专辑」（缺歌手回退未知歌手）+ 音源平台标签
     const getItemContent = useCallback(
@@ -99,6 +114,16 @@ export default function MusicSelectionScreen() {
                     onPress: back.onPress,
                 }}
                 contentWidth="list"
+                overflow={
+                    canReorder && items.length > 1
+                        ? {
+                              onPress: openMoveMenu,
+                              disabled:
+                                  !selection.selectedCount ||
+                                  selection.allSelected,
+                          }
+                        : undefined
+                }
                 actions={[
                     {
                         label: selection.allSelected

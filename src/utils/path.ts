@@ -85,15 +85,22 @@ export function reanchorIosSandboxPath(
     currentDocumentsDir: string,
 ): string {
     const root = normalizeAbsoluteDir(currentDocumentsDir);
-    if (!root || !IOS_SANDBOX_DOCUMENTS_PATTERN.test(root)) {
+    const current = root && IOS_SANDBOX_DOCUMENTS_PATTERN.exec(root);
+    if (!current) {
         return path;
     }
     const match = IOS_SANDBOX_DOCUMENTS_PATTERN.exec(path);
-    if (!match) {
+    if (!match || match[1] === root) {
         return path;
     }
-    const suffix = match[2] ?? '';
-    return match[1] === root ? path : `${root}${suffix}`;
+    // 嵌套沙盒中，正则只认出外层 Documents。内层目录已包含在 root 里，
+    // 旧记录和重放的回执还可能重复带上它。只剥离开头完整匹配的目录段。
+    const nested = current[2];
+    let suffix = match[2] ?? '';
+    while (nested && isAtOrUnderDir(suffix, nested)) {
+        suffix = suffix.slice(nested.length);
+    }
+    return `${root}${suffix}`;
 }
 
 /**
@@ -106,7 +113,7 @@ export function reanchorIosSandboxUri(
 ): string {
     if (/^file:\/\//i.test(uriOrPath)) {
         const root = normalizeAbsoluteDir(currentDocumentsDir);
-        if (!root || !IOS_SANDBOX_DOCUMENTS_PATTERN.test(root)) {
+        if (!root) {
             return uriOrPath;
         }
         const scheme = uriOrPath.slice(0, 'file://'.length);
@@ -119,12 +126,8 @@ export function reanchorIosSandboxUri(
         );
         const rawPath = rest.slice(0, suffixStart);
         const uriSuffix = rest.slice(suffixStart);
-        const match = IOS_SANDBOX_DOCUMENTS_PATTERN.exec(rawPath);
-        if (!match) {
-            return uriOrPath;
-        }
         const encodedRoot = root.split('/').map(encodeURIComponent).join('/');
-        const nextPath = `${encodedRoot}${match[2] ?? ''}`;
+        const nextPath = reanchorIosSandboxPath(rawPath, encodedRoot);
         return nextPath === rawPath
             ? uriOrPath
             : `${scheme}${nextPath}${uriSuffix}`;

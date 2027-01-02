@@ -147,38 +147,9 @@ export function pendingPhaseOf(
 }
 
 /**
- * 一条记录是否属于该筛选面
- * 「排队中」专指还没拿到并发槽的；闸门关着时排队项是「等待 Wi-Fi」，与发起中的一并归进行中
- */
-function inFilter(
-    record: ActiveDownloadRecord,
-    filter: ActiveDownloadFilter,
-    context: { starting: ReadonlySet<string>; waitingForWifi: boolean },
-): boolean {
-    switch (filter) {
-        case 'inProgress':
-            return (
-                record.state === 'downloading' ||
-                record.state === 'paused' ||
-                (record.state === 'pending' &&
-                    (context.waitingForWifi ||
-                        context.starting.has(record.mediaKey)))
-            );
-        case 'queued':
-            return (
-                record.state === 'pending' &&
-                !context.waitingForWifi &&
-                !context.starting.has(record.mediaKey)
-            );
-        case 'failed':
-            return record.state === 'failed';
-    }
-}
-
-/**
  * 某个筛选面的任务列表
  *
- * 只收本面的再排序：页面一次只显示一个筛选面，为另外两组排序纯属白费。
+ * 只收本面的再排序：页面一次只显示一个筛选面，为另一组排序纯属白费。
  * **按消费者创建，不做成模块级常量**：模块级 atom 被模块永久引用，Jotai 会把它最后一次
  * 算出的数组一直留在 store 里；页面关掉之后，那份快照里已经离队的任务
  * （连同各自的 MusicItem）就再也释放不掉了
@@ -190,13 +161,10 @@ export function createDownloadTasksAtom(
 ): Atom<readonly ActiveDownloadRecord[]> {
     return atom<readonly ActiveDownloadRecord[]>(get => {
         const active = get(activeAtom);
-        const context = {
-            starting: get(startingKeys),
-            waitingForWifi: get(wifiGateBlocked),
-        };
         const picked: ActiveDownloadRecord[] = [];
         for (const record of active.values()) {
-            if (inFilter(record, filter, context)) picked.push(record);
+            const group = record.state === 'failed' ? 'failed' : 'inProgress';
+            if (group === filter) picked.push(record);
         }
         return picked.sort((a, b) => a.enqueuedAt - b.enqueuedAt);
     });
@@ -209,13 +177,8 @@ export function createDownloadTasksAtom(
  */
 export const downloadSummaryAtom = atom<DownloadSummary>(get => {
     const active = get(activeAtom);
-    const waitingForWifi = get(wifiGateBlocked);
-    const starting = get(startingKeys);
     let downloading = 0;
     let paused = 0;
-    let pending = 0;
-    // 已占槽、正在解析音源的那部分 pending：闸门没关时它们算进行中，不算排队
-    let startingPending = 0;
     let failed = 0;
     for (const record of active.values()) {
         switch (record.state) {
@@ -225,10 +188,6 @@ export const downloadSummaryAtom = atom<DownloadSummary>(get => {
             case 'paused':
                 paused += 1;
                 break;
-            case 'pending':
-                pending += 1;
-                if (starting.has(record.mediaKey)) startingPending += 1;
-                break;
             case 'failed':
                 failed += 1;
                 break;
@@ -237,9 +196,7 @@ export const downloadSummaryAtom = atom<DownloadSummary>(get => {
     return {
         downloading,
         paused,
-        inProgress:
-            downloading + paused + (waitingForWifi ? pending : startingPending),
-        queued: waitingForWifi ? 0 : pending - startingPending,
+        inProgress: active.size - failed,
         failed,
     };
 });

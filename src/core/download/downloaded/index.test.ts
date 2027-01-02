@@ -95,6 +95,17 @@ describe('下载完成入账', () => {
         expect(result).toEqual({});
     });
 
+    it('回执和旧记录使用同一文件的不同路径别名时，不把刚入账的文件交给删盘', () => {
+        shelf.set(KEY, entryOf({ ...fileAt(1000), path: '/sdcard/t.mp3' }));
+        const file = {
+            ...fileAt(2000),
+            path: '/storage/emulated/0/t.mp3',
+        };
+        const library = makeLibrary();
+        expect(library.recordFile({ item, file })).toEqual({});
+        expect(library.get(item)?.file).toEqual(file);
+    });
+
     it('入账到新路径时交还旧路径给调用方删盘', () => {
         shelf.set(KEY, entryOf({ ...fileAt(1000, 10), path: '/dl/old.mp3' }));
 

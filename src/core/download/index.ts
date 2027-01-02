@@ -40,10 +40,12 @@ import {
     normalizeDownloadDir,
     resolveDownloadDir,
 } from './downloadPath';
+import { recoverLegacyIosDownloads } from './legacyIosDownloads';
 import { CompletionCommitter } from './transfer/completion';
 import { KeyedLock } from './transfer/keyedLock';
 import { DownloadRegistry } from './transfer/registry';
 import { Scheduler } from './transfer/scheduler';
+import { DownloadSources } from './transfer/sourceFallback';
 
 import type { DownloadedEntry } from './downloaded/types';
 import type { TransferIdentity } from './transfer/types';
@@ -58,6 +60,7 @@ import type { DeepReadonly, MediaRef, MusicItem } from '@/types';
 
 export class Download implements IDownload {
     readonly #config: IConfig;
+    readonly #localMusic: DownloadDeps['localMusic'];
     readonly #downloaded: DownloadedLibrary;
     readonly #registry = new DownloadRegistry();
     /**
@@ -85,24 +88,29 @@ export class Download implements IDownload {
 
     constructor(deps: DownloadDeps) {
         this.#config = deps.config;
+        this.#localMusic = deps.localMusic;
         this.#downloaded = new DownloadedLibrary({
             mediaMeta: deps.mediaMeta,
         });
         // 删文件的属主是 localMusic，本模块只是听着、把自己那份记录收拾干净。
         // 不订阅的话，跨模块一致性就得摊派给每一个 UI 删除入口，漏一个就是悬空记录
-        deps.localMusic.subscribeFilesDeleted(paths => {
+        this.#localMusic.subscribeFilesDeleted(paths => {
             this.#downloaded.onFilesDeleted(paths);
         });
         this.#completion = new CompletionCommitter({
             registry: this.#registry,
-            localMusic: deps.localMusic,
+            localMusic: this.#localMusic,
             recordDownloadedFile: input => this.#downloaded.recordFile(input),
             lock: this.#lock,
         });
         this.#scheduler = new Scheduler({
             registry: this.#registry,
             config: deps.config,
-            plugins: deps.pluginManager,
+            sources: new DownloadSources(
+                deps.pluginManager,
+                deps.config,
+                ref => this.#downloaded.get(ref)?.file.resolvedQuality,
+            ),
             lock: this.#lock,
             onCompleted: event => {
                 this.#completion.commit(event).catch(() => undefined);
@@ -460,8 +468,13 @@ export class Download implements IDownload {
         try {
             // 先补录未入账的完成，再算存活集合——否则已完成的任务还会被当成「在传输」
             await this.#completion.replayReceipts();
+            await recoverLegacyIosDownloads(
+                this.#registry,
+                this.#downloaded,
+                this.#localMusic,
+            );
         } catch {
-            // 重放失败：回执仍留在原生侧，下次启动再试
+            // 补录没完成的任务仍留在队列，下次启动再试
         }
         try {
             await this.#cleanupOrphans();

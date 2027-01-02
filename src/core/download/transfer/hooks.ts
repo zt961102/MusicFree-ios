@@ -44,7 +44,6 @@ function sameSummary(a: DownloadSummary, b: DownloadSummary): boolean {
         a.downloading === b.downloading &&
         a.paused === b.paused &&
         a.inProgress === b.inProgress &&
-        a.queued === b.queued &&
         a.failed === b.failed
     );
 }

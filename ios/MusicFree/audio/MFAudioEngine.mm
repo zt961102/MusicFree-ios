@@ -66,6 +66,7 @@ static const void *kMFLoaderKey = &kMFLoaderKey;
 
 // KVO context
 static void *kMFItemStatusCtx = &kMFItemStatusCtx;
+static void *kMFItemBufferCtx = &kMFItemBufferCtx;
 static void *kMFPlayerTimeControlCtx = &kMFPlayerTimeControlCtx;
 static void *kMFPlayerCurrentItemCtx = &kMFPlayerCurrentItemCtx;
 // 关联 slot 到 AVPlayerItem（失败时按 slot 上报 onError）
@@ -84,6 +85,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 @property(nonatomic, assign) BOOL playWhenReady;
 @property(nonatomic, assign) BOOL errored;
 @property(nonatomic, assign) BOOL loading;   // 当前曲首次 ready 前为 YES
+@property(nonatomic, weak, nullable) AVPlayerItem *stalledItem;  // 仅记录 AVFoundation 明确报告的缓冲中断
 @property(nonatomic, copy, nullable) NSString *lastState;
 
 @property(nonatomic, assign) double progressIntervalMs;
@@ -350,6 +352,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 - (void)pause {
     [self runOnMain:^{
         self.playWhenReady = NO;
+        self.stalledItem = nil;
         self.interruptedWhilePlaying = NO;  // 打断期间的暂停：打断结束不再自动恢复
         [self.player pause];
         [self emitState];
@@ -359,6 +362,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 - (void)stop {
     [self runOnMain:^{
         self.playWhenReady = NO;
+        self.stalledItem = nil;
         self.interruptedWhilePlaying = NO;
         self.stopped = YES;
         self.errored = NO;
@@ -589,6 +593,9 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     objc_setAssociatedObject(item, kMFSlotKey, slot, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if ([self.observedItems containsObject:item]) return;
     [item addObserver:self forKeyPath:@"status" options:0 context:kMFItemStatusCtx];
+    [item addObserver:self forKeyPath:@"playbackBufferEmpty" options:0 context:kMFItemBufferCtx];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(itemPlaybackStalled:)
+                                                 name:AVPlayerItemPlaybackStalledNotification object:item];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(itemDidPlayToEnd:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification object:item];
     [self.observedItems addObject:item];
@@ -596,14 +603,44 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 
 - (void)detachObserversForItem:(AVPlayerItem *)item {
     if (![self.observedItems containsObject:item]) return;
+    if (item == self.stalledItem) self.stalledItem = nil;
     @try {
         [item removeObserver:self forKeyPath:@"status" context:kMFItemStatusCtx];
+        [item removeObserver:self forKeyPath:@"playbackBufferEmpty" context:kMFItemBufferCtx];
+        [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                        name:AVPlayerItemPlaybackStalledNotification object:item];
         [[NSNotificationCenter defaultCenter] removeObserver:self
                                                         name:AVPlayerItemDidPlayToEndTimeNotification object:item];
     } @catch (__unused NSException *e) {}
     [self.observedItems removeObject:item];
     MFResourceLoader *loader = objc_getAssociatedObject(item, kMFLoaderKey);
     [loader invalidate];  // 断开 URLSession 自环、停多余下载
+}
+
+/// 自定义 loader 关闭了自动等待，缓冲耗尽会把 rate 清零。只恢复明确停在缓冲中的当前项。
+- (void)resumeStalledItemIfReady {
+    AVPlayerItem *it = self.stalledItem;
+    if (!it) return;
+    if (it != self.player.currentItem || !self.playWhenReady || self.stopped ||
+        self.errored || self.interruptedWhilePlaying || self.rebuilding) {
+        self.stalledItem = nil;
+        return;
+    }
+    if (it.status != AVPlayerItemStatusReadyToPlay || it.isPlaybackBufferEmpty) return;
+    self.stalledItem = nil;  // 先清标记：恢复播放本身也会触发 KVO
+    if (self.player.timeControlStatus == AVPlayerTimeControlStatusPaused) {
+        [self.player playImmediatelyAtRate:(float)self.desiredRate];
+    }
+}
+
+- (void)itemPlaybackStalled:(NSNotification *)note {
+    AVPlayerItem *it = note.object;
+    [self runOnMain:^{
+        if (it != self.player.currentItem || ![self.observedItems containsObject:it]) return;
+        self.stalledItem = it;
+        [self resumeStalledItemIfReady];  // 通知到达时可能已经重新缓冲
+        [self emitState];
+    }];
 }
 
 /// 清空 player 全部 item：先拆每项观察 + invalidate loader，再 removeAllItems
@@ -626,6 +663,14 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
                         change:(NSDictionary *)change context:(void *)context {
+    if (context == kMFItemBufferCtx) {
+        [self runOnMain:^{
+            if (object != self.stalledItem) return;
+            [self resumeStalledItemIfReady];
+            [self emitState];
+        }];
+        return;
+    }
     if (context == kMFPlayerCurrentItemCtx) {
         [self runOnMain:^{
             // 切到新 current：立即按其 status 复位 loading/error（补发已就绪/已失败）
@@ -665,6 +710,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
                 [[MFAudioEqualizer shared] attachToPlayerItemIfNeeded:it isHLS:[slot.streamType isEqualToString:@"hls"]];
                 if (it == self.player.currentItem) {
                     self.loading = NO;
+                    [self resumeStalledItemIfReady];
                     [self maybeEmitStarted];  // 就绪晚于 timeControl 进入 playing 时在此补发
                 }
             }
@@ -673,7 +719,11 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
         return;
     }
     if (context == kMFPlayerTimeControlCtx) {
-        [self runOnMain:^{ [self emitState]; [self maybeEmitStarted]; }];
+        [self runOnMain:^{
+            [self resumeStalledItemIfReady];
+            [self emitState];
+            [self maybeEmitStarted];
+        }];
         return;
     }
     [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
@@ -741,6 +791,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     if (it.status == AVPlayerItemStatusFailed) return @"error";
     if (self.stopped) return @"stopped";
     if (self.loading) return @"loading";
+    if (it == self.stalledItem) return @"buffering";
     if (self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying) return @"playing";
     if (self.player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate) return @"buffering";
     return @"paused";
@@ -821,7 +872,10 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     cc.stopCommand.enabled = YES;
     [cc.stopCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *e) {
         [ws runOnMain:^{
-            ws.interruptedWhilePlaying = NO;  // 停止交 JS 执行，恢复资格在收到命令时就作废，不等 JS 排到 stop
+            // JS 执行 stop 前也要拦住迟到的缓冲中断通知，避免重新出声。
+            ws.playWhenReady = NO;
+            ws.stalledItem = nil;
+            ws.interruptedWhilePlaying = NO;
             [ws emitRemote:@"stop"];
         }];
         return MPRemoteCommandHandlerStatusSuccess;
@@ -835,7 +889,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
 
 - (void)togglePlayPause {
     [self runOnMain:^{
-        if (self.player.timeControlStatus == AVPlayerTimeControlStatusPaused) [self remotePlay];
+        if (!self.stalledItem && self.player.timeControlStatus == AVPlayerTimeControlStatusPaused) [self remotePlay];
         else [self remotePause];
     }];
 }
@@ -939,6 +993,7 @@ static const void *kMFReportedAsCurrentKey = &kMFReportedAsCurrentKey;  // 该�
     NSInteger opts = [note.userInfo[AVAudioSessionInterruptionOptionKey] integerValue];
     [self runOnMain:^{
         if (type == AVAudioSessionInterruptionTypeBegan) {
+            if (self.interruptedWhilePlaying) return;  // 重复的开始通知不能抹掉第一次记录的恢复意图
             BOOL wasPlaying = self.playWhenReady && !self.stopped;
             BOOL silent = wasPlaying && self.errored;
             if (silent) {

@@ -39,7 +39,7 @@ export function showDownloadOverflowMenu(
             onPress: () => download.resumeAll(),
         });
     }
-    if (summary.inProgress + summary.queued + summary.failed > 0) {
+    if (summary.inProgress + summary.failed > 0) {
         items.push({
             icon: 'trash-2' as const,
             label: t('downloadManager.cancelAll'),

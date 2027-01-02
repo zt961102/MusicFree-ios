@@ -27,7 +27,6 @@ const empty = {
     downloading: 0,
     paused: 0,
     inProgress: 0,
-    queued: 0,
     failed: 0,
 };
 const entry = (id: string) =>
@@ -85,7 +84,7 @@ it('取消确认或权限被拒时不删文件', async () => {
 });
 
 it('不同于取消任务，跳过弹窗期间变更的记录，部分失败要提示', async () => {
-    showDownloadOverflowMenu({ ...empty, queued: 1 }, entries);
+    showDownloadOverflowMenu({ ...empty, inProgress: 1 }, entries);
     expect(menu().map(m => m.label)).toEqual([
         'downloadManager.cancelAll',
         'downloadManager.clearCompleted',

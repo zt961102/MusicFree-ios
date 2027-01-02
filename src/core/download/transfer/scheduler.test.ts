@@ -356,6 +356,50 @@ describe('入队', () => {
         expect(mockStart).toHaveBeenCalledTimes(1);
     });
 
+    it.each(['low', 'standard'] as const)(
+        '升级音质时插件只提供 %s，不用它替换已有的标准音质',
+        async quality => {
+            const download = await started(
+                makeDeps({
+                    config: { 'basic.defaultDownloadQuality': 'high' },
+                    downloadedQuality: 'standard',
+                    plugin: pluginWithSource(quality),
+                }),
+            );
+            expect(download.enqueue([itemOf('1')])).toBe(1);
+            await flush();
+            expect(mockStart).not.toHaveBeenCalled();
+            expect(
+                download.getDownloaded(itemOf('1'))?.file.resolvedQuality,
+            ).toBe('standard');
+            expect(mockQueue.get(mediaKeyOf('1'))).toMatchObject({
+                state: 'failed',
+                failure: 'sourceUnavailable',
+            });
+        },
+    );
+
+    it('首选档实际返回低音质，继续尝试能升级的其他档位', async () => {
+        const plugin = pluginWithSource('super');
+        plugin.methods.getMediaSource.mockResolvedValueOnce({
+            url: 'https://cdn/low.mp3',
+            quality: 'low',
+        });
+        const download = await started(
+            makeDeps({
+                config: { 'basic.defaultDownloadQuality': 'high' },
+                downloadedQuality: 'standard',
+                plugin,
+            }),
+        );
+        download.enqueue([itemOf('1')]);
+        await flush();
+        expect(mockStart).toHaveBeenCalledTimes(1);
+        expect(mockStart.mock.calls[0]![0].contentKey).toBe(
+            contentKeyOf(itemOf('1'), 'super'),
+        );
+    });
+
     it('本地已有更高音质则跳过（调低默认档不该静默降级）', async () => {
         const download = await started(
             makeDeps({
